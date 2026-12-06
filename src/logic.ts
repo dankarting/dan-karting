@@ -1111,7 +1111,7 @@ export function openHeatOf(core: Core): Heat | undefined {
     return queueOf(core).find(h => heatCount(h) < core.settings.capacity);
 }
 
-export type TicketJoin = { id: number; at: string; ticket: string; name: string };
+export type TicketJoin = { id: number; at: string; ticket: string; name: string; id_hash?: string | null };
 
 /** Ticket check-ins from phones -> each person into the open heat. A ticket already used is skipped. */
 export function addTicketJoins(core: Core, rows: TicketJoin[]): Core {
@@ -1123,7 +1123,7 @@ export function addTicketJoins(core: Core, rows: TicketJoin[]): Core {
         const at = Date.parse(r.at) || Date.now();
         const f = submitForm(c, name, [name], at);
         if (!f.id) continue;
-        c = { ...f.core, submissions: (f.core.submissions ?? []).map(x => (x.id === f.id ? { ...x, ticketCode: code, checkinId: -r.id } : x)) };
+        c = { ...f.core, submissions: (f.core.submissions ?? []).map(x => (x.id === f.id ? { ...x, ticketCode: code, checkinId: -r.id, ...(r.id_hash ? { idHash: r.id_hash } : {}) } : x)) };
         c = markPaid(c, f.id, at, { keepTogether: true });
         const gid = (c.submissions ?? []).find(x => x.id === f.id)?.groupId;
         if (!gid) continue;

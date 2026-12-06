@@ -685,5 +685,15 @@ test('ticket self check-in: fills the open heat, one heat per ticket, registrati
     assert.equal(L.myStatus(c, [], -100).kind, 'queued');
 });
 
+test('member ticket: the ride is filed under the member (id_hash) when the heat is saved', () => {
+    let c = L.initialCore();
+    const at = new Date(1_000_000).toISOString();
+    c = L.addTicketJoins(c, [{ id: 7, at, ticket: 'M1', name: 'נאור כהן', id_hash: 'abc123' }, { id: 8, at, ticket: 'M2', name: 'אורח' }]);
+    const sub = (c.submissions ?? []).find(x => x.ticketCode === 'M1');
+    assert.equal(sub?.idHash, 'abc123');
+    assert.equal(sub?.status, 'paid');
+    assert.equal((c.submissions ?? []).find(x => x.ticketCode === 'M2')?.idHash, undefined);
+});
+
 console.log(`\n${passed} passed, ${failed.length} failed`);
 if (failed.length) process.exit(1);

@@ -219,11 +219,39 @@ export async function ticketJoin(ticket: string, name: string): Promise<{ id: nu
     }
     return { id: Number(data) };
 }
+// ---- customer personal area (docs/members.sql): ID + name once, then a key kept on the phone
+export type Member = { key: string; first: string; last: string };
+export type MemberMe = { first: string; last: string; visits: number; best: number | null; rides: MyRide[] };
+const MEMBER_ERR: Record<string, string> = {
+    'bad id': 'מספר תעודת הזהות לא תקין. בדקו את כל 9 הספרות.',
+    'bad name': 'כתבו שם פרטי ושם משפחה',
+    'id taken': 'תעודת הזהות הזו כבר רשומה עם שם משפחה אחר',
+    'busy': 'יש עומס כרגע. נסו שוב בעוד דקה.',
+    'no member': 'no member',
+    'bad ticket': 'הקוד לא נקרא. נסו לסרוק שוב.',
+    'used': 'הכרטיס הזה כבר נרשם היום',
+};
+const memberErr = (m: string | undefined) => { const k = Object.keys(MEMBER_ERR).find(x => (m || '').includes(x)); return k ? MEMBER_ERR[k] : 'אין חיבור כרגע. נסו שוב.'; };
+export async function memberRegister(tz: string, first: string, last: string): Promise<Member | string> {
+    const { data, error } = await supabase.rpc('member_register', { p_tz: tzOf(tz), p_first: first, p_last: last });
+    if (error || !data) return memberErr(error?.message);
+    return data as Member;
+}
+export async function memberMe(key: string): Promise<MemberMe | string> {
+    const { data, error } = await supabase.rpc('member_me', { p_key: key });
+    if (error || !data) return memberErr(error?.message);
+    return data as MemberMe;
+}
+export async function memberTicket(key: string, ticket: string): Promise<{ id: number } | string> {
+    const { data, error } = await supabase.rpc('member_ticket', { p_key: key, p_ticket: ticket });
+    if (error) return memberErr(error.message);
+    return { id: Number(data) };
+}
 /** Staff: takes all new ticket check-ins once (null = table not set up yet or offline). */
-export async function ticketClaim(): Promise<{ id: number; at: string; ticket: string; name: string }[] | null> {
+export async function ticketClaim(): Promise<{ id: number; at: string; ticket: string; name: string; id_hash?: string | null }[] | null> {
     const { data, error } = await supabase.rpc('ticket_claim');
     if (error) return null;
-    return (data ?? []) as { id: number; at: string; ticket: string; name: string }[];
+    return (data ?? []) as { id: number; at: string; ticket: string; name: string; id_hash?: string | null }[];
 }
 export function subscribeTicketJoins(cb: () => void): () => void {
     const ch = supabase.channel(`ticket_joins_new_${Math.random().toString(36).slice(2, 8)}`)

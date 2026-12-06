@@ -1,6 +1,7 @@
-// Customer check-in from their own phone (QR at the counter -> ?join).
-// Step 1 ID number (ת"ז), step 2 who is coming (saved names for a returning customer, or new names), step 3 "go to the cashier".
-// The ID number itself is never stored: the database keeps only a salted fingerprint of it (see docs/checkin-id.sql).
+// Customer page from their own phone (QR at the venue -> ?join).
+// First visit: ID number + first + last name -> personal area, remembered on this phone (docs/members.sql).
+// Every visit: scan the ticket from the cashier -> into the open heat; rides land in the personal area.
+// The old ID check-in stays at ?join&id. The ID number itself is never stored, only a salted fingerprint.
 import React, { useEffect, useRef, useState } from 'react';
 import qrcode from 'qrcode-generator';
 import * as Cloud from './cloud';
@@ -10,6 +11,10 @@ import * as L from './logic';
 const ME_KEY = 'dankart.join.me.v1';
 type Me = { cid: number; name: string; until: number; ticket?: boolean };
 function readMe(): Me | null { try { const m = JSON.parse(localStorage.getItem(ME_KEY) || 'null') as Me | null; return m && m.until > Date.now() ? m : null; } catch { return null; } }
+// The customer's account on this phone (docs/members.sql): signed up once with ID + name, never asked again.
+const MEMBER_KEY = 'dankart.member.v1';
+function readMember(): Cloud.Member | null { try { const m = JSON.parse(localStorage.getItem(MEMBER_KEY) || 'null') as Cloud.Member | null; return m && m.key ? m : null; } catch { return null; } }
+function saveMember(m: Cloud.Member | null) { try { if (m) localStorage.setItem(MEMBER_KEY, JSON.stringify(m)); else localStorage.removeItem(MEMBER_KEY); } catch { /* memory only */ } }
 function saveMe(m: Me | null) { try { if (m) localStorage.setItem(ME_KEY, JSON.stringify(m)); else localStorage.removeItem(ME_KEY); } catch { /* memory only */ } }
 
 const LOGO_SRC = 'dan-karting-logo.jpg';
@@ -18,14 +23,42 @@ function JoinLogo() {
     return ok ? <img className="join-logo" src={LOGO_SRC} alt="Dan Karting" onError={() => setOk(false)} /> : <div className="join-word">DAN KARTING</div>;
 }
 
-type Step = 'name' | 'done' | 'id' | 'who' | 'me' | 'hist';
+type Step = 'signup' | 'home' | 'area' | 'name' | 'done' | 'id' | 'who' | 'me' | 'hist';
 
 export function JoinPage() {
     const [me, setMe] = useState<Me | null>(() => readMe());
     const idMode = new URLSearchParams(location.search).has('id'); // old ID-number check-in and history: ?join&id
-    const [step, setStep] = useState<Step>(() => { const m = readMe(); return m ? (m.ticket ? 'done' as Step : idMode ? 'me' : 'name') : idMode ? 'id' : 'name'; });
-    const [code, setCode] = useState('');
-    const [tname, setTname] = useState('');
+    const [member, setMember] = useState<Cloud.Member | null>(() => readMember());
+    const [step, setStep] = useState<Step>(() => { const m = readMe(); if (idMode) return m && !m.ticket ? 'me' : 'id'; return readMember() ? 'home' : 'signup'; });
+    const [first, setFirst] = useState('');
+    const [last, setLast] = useState('');
+    const [mine, setMine] = useState<Cloud.MemberMe | null>(null);
+    const loadMine = async (m: Cloud.Member) => {
+        const r = await Cloud.memberMe(m.key);
+        if (typeof r !== 'string') { setMine(r); return; }
+        if (r === 'no member') { saveMember(null); setMember(null); setMine(null); setStep('signup'); }
+    };
+    useEffect(() => { if (member) void loadMine(member); }, [member?.key]); // eslint-disable-line react-hooks/exhaustive-deps
+    const signup = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!Cloud.validTz(tz)) { setErr('מספר תעודת הזהות לא תקין. בדקו את כל 9 הספרות.'); return; }
+        if (!first.trim() || !last.trim()) { setErr('כתבו שם פרטי ושם משפחה'); return; }
+        setBusy(true); setErr('');
+        const r = await Cloud.memberRegister(tz, first.trim(), last.trim());
+        setBusy(false);
+        if (typeof r === 'string') { setErr(r); return; }
+        saveMember(r); setMember(r); setTz(''); setStep('home');
+    };
+    const memberScan = async (c: string) => {
+        if (!member) return;
+        setBusy(true); setErr('');
+        const r = await Cloud.memberTicket(member.key, c);
+        setBusy(false);
+        if (typeof r === 'string') { if (r === 'no member') { saveMember(null); setMember(null); setStep('signup'); } else setErr(r); return; }
+        const m = { cid: -r.id, name: `${member.first} ${member.last}`, until: Date.now() + 12 * 3600_000, ticket: true };
+        saveMe(m); setMe(m); setStep('done');
+    };
+    const signOut = () => { saveMember(null); setMember(null); setMine(null); saveMe(null); setMe(null); setFirst(''); setLast(''); setErr(''); setStep('signup'); };
     const [tz, setTz] = useState('');
     const [saved, setSaved] = useState<string[]>([]);
     const [pick, setPick] = useState<boolean[]>([]);
@@ -38,7 +71,7 @@ export function JoinPage() {
     const idRef = useRef<HTMLInputElement>(null);
     useEffect(() => { idRef.current?.focus(); }, []);
 
-    const reset = () => { setStep(idMode ? 'id' : 'name'); setTname(''); setCode(''); setTz(''); setSaved([]); setPick([]); setFresh(['']); setMinutes(10); setErr(''); setSent([]); setHist(null); };
+    const reset = () => { setStep(idMode ? 'id' : readMember() ? 'home' : 'signup'); setTz(''); setSaved([]); setPick([]); setFresh(['']); setMinutes(10); setErr(''); setSent([]); setHist(null); };
     // Customers' area: best lap and rides by ID number. The number stays in this page's memory only (gone on reload).
     const openHist = async () => {
         if (!Cloud.validTz(tz)) { setErr('מספר תעודת הזהות לא תקין. בדקו את כל 9 הספרות.'); return; }
@@ -70,29 +103,37 @@ export function JoinPage() {
         saveMe(mine); setMe(mine); setSent(coming); setStep('me');
     };
 
-    const sendTicket = async (c: string, n: string) => {
-        if (!n.trim()) { setCode(c); setErr(''); return; } // scanned first: waits for the name
-        setBusy(true); setErr('');
-        const r = await Cloud.ticketJoin(c, n.trim());
-        setBusy(false);
-        if (typeof r === 'string') { setErr(r); setCode(''); return; }
-        const mine = { cid: -r.id, name: n.trim(), until: Date.now() + 12 * 3600_000, ticket: true };
-        saveMe(mine); setMe(mine); setStep('done');
-    };
-
     return <div className="dk join" dir="rtl">
         <JoinLogo />
-        {step === 'name' && <form className="join-card tj" onSubmit={e => { e.preventDefault(); if (!tname.trim()) { setErr('כתבו את השם שלכם'); return; } if (code) void sendTicket(code, tname); else setErr('סרקו את הכרטיס מהקופה'); }}>
-            <h1>הרשמה למקצה 🏁</h1>
-            <input className="inp join-name" value={tname} maxLength={24} placeholder="השם שלכם" aria-label="השם שלכם"
-                onChange={e => { setErr(''); setTname(e.target.value); }} />
-            {code ? <div className="tj-ok">✓ הכרטיס נסרק</div> : busy ? null : <TicketScanner onCode={c => void sendTicket(c, tname)} />}
+        {step === 'signup' && <form className="join-card tj" onSubmit={signup}>
+            <h1>הרשמה 🏁</h1>
+            <p className="join-sub">פעם אחת בלבד. אחר כך הטלפון זוכר אתכם, ובכל ביקור רק סורקים את הכרטיס.</p>
+            <input className="inp join-phone" type="text" inputMode="numeric" autoComplete="off" dir="ltr" placeholder="תעודת זהות" aria-label="תעודת זהות" maxLength={9}
+                value={tz} onChange={e => { setErr(''); setTz(e.target.value.replace(/\D/g, '').slice(0, 9)); }} />
+            <input className="inp join-name" value={first} maxLength={20} placeholder="שם פרטי" aria-label="שם פרטי" autoComplete="given-name" onChange={e => { setErr(''); setFirst(e.target.value); }} />
+            <input className="inp join-name" value={last} maxLength={24} placeholder="שם משפחה" aria-label="שם משפחה" autoComplete="family-name" onChange={e => { setErr(''); setLast(e.target.value); }} />
             {err && <p className="err" role="alert">{err}</p>}
-            <button type="submit" className="kb primary join-go" disabled={busy || !tname.trim() || !code}>{busy ? 'רושם…' : 'הרשמה'}</button>
+            <button type="submit" className="kb primary join-go" disabled={busy}>{busy ? 'נרשם…' : 'כניסה'}</button>
+            <p className="join-small">מספר הזהות לא נשמר אצלנו, רק משמש לזהות אתכם.</p>
             <a className="tj-board ghost" href={location.pathname}>📺 לצפייה בלוח הזמנים החי</a>
         </form>}
 
-        {step === 'done' && me && <TicketDone me={me} onAgain={() => { saveMe(null); setMe(null); reset(); }} />}
+        {step === 'home' && member && <div className="join-card tj">
+            <h1>שלום {member.first}! 👋</h1>
+            {me?.ticket && <MemberNow me={me} />}
+            <h2 className="my-h2">📷 סרקו את הכרטיס מהקופה</h2>
+            {err && <p className="err" role="alert">{err}</p>}
+            {busy ? <p className="join-sub">רושם…</p> : <TicketScanner onCode={c => void memberScan(c)} />}
+            <div className="my-best"><span>🏆 השיא שלי</span><b dir="ltr">{fmtLap(mine?.best ?? null)}</b></div>
+            <button type="button" className="kb ghost join-go" onClick={() => { setErr(''); setStep('area'); if (member) void loadMine(member); }}>הזמנים וההיסטוריה שלי ({mine?.rides.length ?? 0})</button>
+            <a className="tj-board ghost" href={location.pathname}>📺 לצפייה בלוח הזמנים החי</a>
+            <button type="button" className="join-link" onClick={signOut}>לא {member.first}? יציאה</button>
+        </div>}
+
+        {step === 'area' && member && <MyHistory h={{ known: true, name: `${member.first} ${member.last}`, visits: mine?.visits ?? 0, best: mine?.best ?? null, rides: mine?.rides ?? [] }}
+            onBack={() => setStep('home')} onOut={() => setStep('home')} />}
+
+        {step === 'done' && me && <TicketDone me={me} again={member ? 'לאזור האישי' : 'רישום נוסף'} onAgain={() => { if (member) { setErr(''); setStep('home'); void loadMine(member); } else { saveMe(null); setMe(null); reset(); } }} />}
 
         {step === 'id' && <form className="join-card" onSubmit={next}>
             <h1>הרשמה למקצה</h1>
@@ -284,7 +325,7 @@ function TicketScanner({ onCode }: { onCode: (code: string) => void }) {
 }
 
 /** After a ticket check-in: one big answer, which heat, and where it stands (follows the public board live). */
-function TicketDone({ me, onAgain }: { me: Me; onAgain: () => void }) {
+function TicketDone({ me, onAgain, again = 'רישום נוסף' }: { me: Me; onAgain: () => void; again?: string }) {
     const [board, setBoard] = useState<Cloud.BoardPayload | null>(null);
     useEffect(() => { void Cloud.fetchBoard().then(p => { if (p) setBoard(p); }); return Cloud.subscribeBoard(setBoard); }, []);
     const st = board ? L.myStatus(board.core, board.hist ?? [], me.cid) : null;
@@ -299,6 +340,18 @@ function TicketDone({ me, onAgain }: { me: Me; onAgain: () => void }) {
         <p className="join-sub">{line}</p>
         {st?.result && <p className="join-sub">מקום {st.result.pos}/{st.result.of} · הקפה מהירה <bdi>{fmtLap(st.result.best)}</bdi></p>}
         <a className="tj-board" href={location.pathname}>📺 לצפייה בלוח הזמנים החי</a>
-        <button type="button" className="join-link" onClick={onAgain}>רישום נוסף</button>
+        <button type="button" className="join-link" onClick={onAgain}>{again}</button>
     </div>;
+}
+
+/** Today's registration on the member's home: which heat and where it stands (live). */
+function MemberNow({ me }: { me: Me }) {
+    const [board, setBoard] = useState<Cloud.BoardPayload | null>(null);
+    useEffect(() => { void Cloud.fetchBoard().then(p => { if (p) setBoard(p); }); return Cloud.subscribeBoard(setBoard); }, []);
+    const st = board ? L.myStatus(board.core, board.hist ?? [], me.cid) : null;
+    if (!st || st.kind === 'done' || st.kind === 'cancelled') return null;
+    const line = st.kind === 'pending' || st.kind === 'waiting' ? 'משבצים אתכם למקצה…'
+        : st.kind === 'queued' ? (st.ahead ? `לפניכם ${st.ahead === 1 ? 'מקצה אחד' : `${st.ahead} מקצים`}` : 'אתם הבאים! תתכוננו')
+        : st.kind === 'called' ? '📣 גשו למסלול עכשיו!' : st.kind === 'racing' ? '🏁 אתם על המסלול' : '';
+    return <div className="tj-now">{st.heatNum ? <b>מקצה {st.heatNum}</b> : null}<span>{line}</span></div>;
 }
