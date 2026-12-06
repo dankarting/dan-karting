@@ -489,7 +489,8 @@ export function timedTiming(rows: DriverTiming[], durationMs: number): DriverTim
         let t = 0; const laps: number[] = [];
         for (const lap of r.laps) { laps.push(lap); t += lap; if (t >= durationMs) break; }
         const done = t >= durationMs;
-        return { ...r, laps, total: laps.length ? t : 0, best: laps.length ? Math.min(...laps) : null, last: laps.length ? laps[laps.length - 1] : null, finished: done };
+        const dropped = r.laps.slice(laps.length).reduce((x, y) => x + y, 0);
+        return { ...r, laps, total: laps.length ? t : 0, at: r.at != null && laps.length ? r.at - dropped : undefined, best: laps.length ? Math.min(...laps) : null, last: laps.length ? laps[laps.length - 1] : null, finished: done };
     });
 }
 
@@ -675,6 +676,8 @@ export type DriverTiming = {
     key: string;
     laps: number[]; // completed lap times in ms
     total: number; // elapsed at last completed lap
+    /** Race-clock time of the last completed lap (same clock for every driver); orders drivers and gaps. */
+    at?: number;
     best: number | null;
     last: number | null;
     finished: boolean;
@@ -741,7 +744,7 @@ export function lapsFromPassings(
             prev = t;
         }
         const total = laps.length ? (prev as number) - origin : 0;
-        return { key: d.key, laps, total, best: laps.length ? Math.min(...laps) : null, last: laps.length ? laps[laps.length - 1] : null, finished: laps.length >= totalLaps };
+        return { key: d.key, laps, total, at: laps.length ? (prev as number) - startT : undefined, best: laps.length ? Math.min(...laps) : null, last: laps.length ? laps[laps.length - 1] : null, finished: laps.length >= totalLaps };
     });
 }
 
@@ -801,7 +804,7 @@ export function makePassingFeed(read: () => Passing[], startT: number, tx: (kart
 
 /** Order: more laps first, then earlier time at last completed lap. */
 export function rank(rows: DriverTiming[]): DriverTiming[] {
-    return [...rows].sort((a, b) => b.laps.length - a.laps.length || a.total - b.total);
+    return [...rows].sort((a, b) => b.laps.length - a.laps.length || (a.at != null && b.at != null ? a.at - b.at : a.total - b.total));
 }
 
 export const allFinished = (rows: DriverTiming[]) => rows.length > 0 && rows.every(r => r.finished);

@@ -376,7 +376,56 @@ function Heats({ core, update }: { core: L.Core; update: Update }) {
 type BoardRow = {
     key: string; pos: number; kart: number; label: string; laps: number; best: number | null; last: number | null;
     gap: string; finished: boolean; isBest: boolean; gained: number | null;
+    /** Completed lap times in order and race time at the last completed lap, when known (gaps, trend). */
+    lapTimes?: number[]; total?: number | null;
 };
+
+/** Race time when a driver completed lap n (n >= 1), from the lap list ending at their total. */
+function cumAt(r: BoardRow, n: number): number | null {
+    const lt = r.lapTimes;
+    if (!lt || r.total == null || n < 1 || n > lt.length) return null;
+    return r.total - lt.slice(n).reduce((a, b) => a + b, 0);
+}
+
+/** Gap from r to a car ahead (the leader, or the car one place up): "+3.62", or "+1 הקפה" when lapped. */
+function gapBetween(r: BoardRow, ref: BoardRow): string | null {
+    const n = r.lapTimes?.length ?? 0;
+    if (!n || !ref.lapTimes?.length) return null;
+    const tr = cumAt(r, n);
+    if (tr == null) return null;
+    let done = 0; // laps the car ahead had finished by the time r finished lap n
+    for (let k = 1; k <= ref.lapTimes.length; k++) { const t = cumAt(ref, k); if (t != null && t <= tr) done = k; else break; }
+    const down = done - n;
+    if (down >= 1) return `L${down}`; // lapped: shown as "+1 הקפה" by GapText
+    const tref = cumAt(ref, n);
+    if (tref == null) return null;
+    // r crossed lap n before the car ahead did (it is ahead only on laps just now): no gap until r crosses again
+    return tr < tref ? '' : `+${L.fmt(tr - tref)}`;
+}
+
+/** A gap from gapBetween: time, or "+N הקפה/הקפות" when lapped (number kept left-to-right). */
+function GapText({ g }: { g: string }) {
+    if (!g.startsWith('L')) return <bdi>{g}</bdi>;
+    const n = Number(g.slice(1));
+    return <span className="lapdown"><bdi dir="ltr">+{n}</bdi> {n === 1 ? 'הקפה' : 'הקפות'}</span>;
+}
+
+/** Fastest lap per driver today (finished heats of today + the heat on the board), fastest first. */
+type DayBest = { label: string; kart: number; best: number; live?: boolean };
+function dayBestsOf(hist: L.Result[] | undefined, rows: BoardRow[], now: number): DayBest[] {
+    const d0 = new Date(now); d0.setHours(0, 0, 0, 0);
+    const m = new Map<string, DayBest>();
+    const add = (label: string, kart: number, best: number | null, live?: boolean) => {
+        const k = (label || '').trim();
+        if (best == null || !k) return;
+        const o = m.get(k);
+        if (!o || best < o.best) m.set(k, { label: k, kart, best, live });
+        else if (live && o) o.live = true;
+    };
+    for (const r of hist ?? []) if (r.at >= d0.getTime()) for (const x of r.rows) add(x.label, x.kart, x.best);
+    for (const r of rows) add(r.label, r.kart, r.best, true);
+    return [...m.values()].sort((a, b) => a.best - b.best);
+}
 
 function useEscape(onClose: () => void) {
     const ref = useRef(onClose); ref.current = onClose;
@@ -414,12 +463,11 @@ function Lights({ state }: { state: 'live' | 'done' | 'wait' }) {
     return <span className={`tb-lights ${state}`} aria-label={state === 'live' ? 'מקצה פעיל' : 'ממתין'}>{[0, 1, 2, 3].map(i => <i key={i} />)}</span>;
 }
 
-function WallDisplay(p: { title: string; sub: string; totalLaps: number; clock?: string; countdown?: string; state: 'live' | 'done' | 'wait'; rows: BoardRow[]; footer?: React.ReactNode; onClose: () => void; real?: boolean; srcName?: string; controls?: React.ReactNode; lastLap?: boolean }) {
+function WallDisplay(p: { title: string; sub: string; totalLaps: number; clock?: string; countdown?: string; state: 'live' | 'done' | 'wait'; rows: BoardRow[]; footer?: React.ReactNode; onClose: () => void; real?: boolean; srcName?: string; controls?: React.ReactNode; lastLap?: boolean; day?: DayBest[]; paused?: boolean }) {
     useEscape(p.onClose);
     const dense = p.rows.length > 10;
     const listRef = useRef<HTMLOListElement>(null);
     useRankAnimation(listRef, p.rows.map(r => r.key).join('|'));
-    const nosec = !!p.real; // real track timing: no gap column (as on the RentiX screen)
     // podium at the end of a heat: shown for a few seconds over the results, tap to close
     const [podium, setPodium] = useState(false);
     // last-lap call: giant checkered flag waves across the screen for 3.5 s when the heat enters its final 30 s
@@ -442,33 +490,79 @@ function WallDisplay(p: { title: string; sub: string; totalLaps: number; clock?:
         const t = setTimeout(() => setPodium(false), 14_000);
         return () => clearTimeout(t);
     }, [podKey]);
-    return <div className={`wall tboard${nosec ? ' nosec' : ''}${p.lastLap ? ' lastlap' : ''}`} role="dialog" aria-label="לוח זמנים">
+
+    const bestAll = Math.min(...p.rows.map(r => r.best ?? Infinity));
+    const bestRow = p.rows.find(r => r.best != null && r.best === bestAll);
+    const day = p.day ?? [];
+    // fastest-lap banner: when the fastest lap of the heat improves while the board is open (not on a driver's first lap)
+    const bestKey = p.state === 'live' && bestRow && (bestRow.lapTimes?.length ?? bestRow.laps) >= 2 ? `${bestRow.key}|${bestRow.best}` : '';
+    const [toast, setToast] = useState<{ row: BoardRow; dayRec: boolean } | null>(null);
+    const seenBest = useRef<string | null>(null);
+    useEffect(() => {
+        if (seenBest.current === null) { seenBest.current = bestKey; return; } // what was there when the board opened: no banner
+        if (!bestKey || bestKey === seenBest.current) return;
+        seenBest.current = bestKey;
+        const dayRec = !!bestRow && !!day[0] && bestRow.best! <= day[0].best && day.length > 1;
+        setToast({ row: bestRow!, dayRec });
+        const t = setTimeout(() => setToast(null), 5_000);
+        return () => clearTimeout(t);
+    }, [bestKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    const flag = p.state === 'done' ? ['chk', 'דגל משובץ · הסתיים'] : p.paused ? ['red', 'דגל אדום · עצירה'] : p.lastLap ? ['white', 'הקפה אחרונה'] : p.state === 'live' ? ['green', 'דגל ירוק · במסלול'] : ['wait', 'ממתינים'];
+    const leader = p.rows[0];
+    const showSide = day.length > 0 || !!bestRow || !!p.footer;
+    return <div className={`wall tboard tb2${p.lastLap ? ' lastlap' : ''}`} role="dialog" aria-label="לוח זמנים">
         <header className="tb-head">
             <Logo big />
-            <Lights state={p.state} />
-            <div className="tb-title"><div className="tb-heat">{p.title}</div><div className="tb-sub">{p.sub}</div></div>
+            <div className="tb-title"><div className="tb-sub">{p.sub}</div><div className="tb-heat">{p.title}</div></div>
+            <span className={`tb-flagpill ${flag[0]}`}><i />{flag[1]}</span>
+            {p.rows.length > 0 && <span className="tb-count-pill">{p.rows.length} נהגים</span>}
             {p.controls}
             <div className="tb-clocks">
-                {p.countdown != null && <div className="tb-count" aria-label="זמן שנותר"><small>נותר</small><bdi>{p.countdown}</bdi></div>}
-                {p.clock && <div className="tb-elapsed"><small>זמן</small><bdi>{p.clock}</bdi></div>}
+                {p.countdown != null && <div className="tb-count" aria-label="זמן שנותר"><bdi>{p.countdown}</bdi><small>זמן שנותר</small></div>}
+                {p.countdown == null && p.clock && <div className="tb-count" aria-label="זמן מקצה"><bdi>{p.clock}</bdi><small>זמן מקצה</small></div>}
             </div>
             <button type="button" className="wall-close" onClick={p.onClose} aria-label="סגור תצוגת מסך">✕</button>
         </header>
-        {p.real ? <div className="wall-sim real">זמנים מהמסלול · {p.srcName ?? 'RentiX'}</div> : <div className="wall-sim">סימולציה · נתוני דמה · לא שעון אמיתי</div>}
-        <ol ref={listRef} className={`tb-rows${dense ? ' dense' : ''}`}>
-            <li className="tb-row tb-cols" aria-hidden="true"><span>מק׳</span><span>קארט</span><span>נהג</span><span>אחרונה</span><span>הקפה מהירה</span><span>פער</span><span>הקפות</span></li>
-            {p.rows.map(r => <li key={r.key} data-k={r.key} className={`tb-row p${r.pos}${r.pos === 1 ? ' lead' : ''}`}>
-                <span className="tb-pos">{r.pos}{r.gained ? <em className={r.gained > 0 ? 'up' : 'down'}>{r.gained > 0 ? `▲${r.gained}` : `▼${-r.gained}`}</em> : null}</span>
-                <span className="tb-kart">{r.kart}</span>
-                <span className="tb-name">{r.label}</span>
-                <span className="tb-last"><bdi>{L.fmt(r.last)}</bdi></span>
-                <span className={`tb-best${r.isBest ? ' ob' : ''}`}><bdi>{L.fmt(r.best)}</bdi></span>
-                <span className="tb-gap"><bdi>{r.gap}</bdi></span>
-                <span className="tb-laps">{p.totalLaps ? `${r.laps}/${p.totalLaps}` : r.laps}{r.finished ? ' ✓' : ''}</span>
-            </li>)}
-        </ol>
-        <div className="tb-legend"><span className="ob">סגול</span> הכי מהיר במקצה{nosec ? '' : ' · ▲▼ מקומות לעומת הזינוק'}</div>
+        {!p.real && <div className="wall-sim">סימולציה · נתוני דמה · לא שעון אמיתי</div>}
+        <div className={`tb-main${showSide ? ' side' : ''}`}>
+            <ol ref={listRef} className={`t2-rows${dense ? ' dense' : ''}`}>
+                <li className="t2-row t2-cols" aria-hidden="true"><span>מק׳</span><span>קארט</span><span>נהג</span><span>מגמה</span><span>אחרונה</span><span>הכי מהירה</span><span>פער</span><span>לפניו</span><span>הקפות</span></li>
+                {p.rows.map((r, i) => {
+                    const lt = r.lapTimes ?? [];
+                    const tail = lt.slice(-5);
+                    const lo = Math.min(...tail), hi = Math.max(...tail);
+                    const lastCls = r.last == null ? '' : r.last === bestAll ? ' ob' : r.last === r.best ? ' pb' : r.best != null && r.last > r.best * 1.04 ? ' slow' : '';
+                    const gap = i === 0 ? '' : (leader && gapBetween(r, leader)) ?? r.gap;
+                    const intv = i === 0 ? '' : gapBetween(r, p.rows[i - 1]) ?? '';
+                    return <li key={r.key} data-k={r.key} className={`t2-row p${r.pos}${r.pos === 1 ? ' lead' : ''}`}>
+                        <span className="t2-pos">{r.pos}</span>
+                        <span className="t2-kart">{r.kart}</span>
+                        <span className="t2-name"><span>{r.label}</span>{r.gained ? <em dir="ltr" className={r.gained > 0 ? 'up' : 'down'}>{r.gained > 0 ? `▲${r.gained}` : `▼${-r.gained}`}</em> : null}</span>
+                        <span className="tb-trend" aria-hidden="true">{tail.map((t, j) => <b key={j} className={t === bestAll ? 'ob' : t === r.best ? 'pb' : ''} style={{ height: `${hi > lo ? 30 + 70 * (hi - t) / (hi - lo) : 60}%` }} />)}</span>
+                        <span className={`t2-last${lastCls}`}><bdi>{L.fmt(r.last)}</bdi></span>
+                        <span className={`t2-best${r.isBest ? ' ob' : ''}`}><bdi>{L.fmt(r.best)}</bdi></span>
+                        <span className={`t2-gap${i === 0 ? ' lead' : ''}`}>{i === 0 ? (r.laps ? 'מוביל' : '') : <GapText g={gap} />}</span>
+                        <span className="tb-int"><GapText g={intv} /></span>
+                        <span className="t2-laps">{p.totalLaps ? `${r.laps}/${p.totalLaps}` : r.laps}{r.finished && p.state !== 'live' ? '' : r.finished ? ' ✓' : ''}</span>
+                    </li>;
+                })}
+            </ol>
+            {showSide && <aside className="tb-side">
+                {bestRow && <div className="tb-card tb-rec"><div className="tb-ct"><span>⚡ הקפה מהירה במקצה</span></div><bdi className="tb-big">{L.fmt(bestRow.best)}</bdi><div className="tb-who">{bestRow.label} · קארט {bestRow.kart}</div></div>}
+                {day.length > 0 && <div className="tb-card"><div className="tb-ct"><span>🏆 הכי מהירים היום</span><span>{day.length} נהגים</span></div>
+                    <ol className="tb-day">{day.slice(0, 5).map((d, i) => <li key={d.label} className={d.live ? 'live' : ''}><span className="n">{i + 1}</span><span className="who">{d.label}{d.live && p.state === 'live' ? <i> ● במסלול</i> : null}</span><bdi>{L.fmt(d.best)}</bdi></li>)}</ol>
+                </div>}
+                {p.footer && <div className="tb-card tb-next">{p.footer}</div>}
+            </aside>}
+        </div>
+        <div className="tb-legend"><span><i className="ob" />הכי מהירה במקצה</span><span><i className="pb" />שיא אישי במקצה</span><span><i className="slow" />איטית מהשיא האישי</span>{p.real && <span className="src">זמנים מהמסלול · {p.srcName ?? 'RentiX'}</span>}</div>
         {p.footer && <div className="call-next">{p.footer}</div>}
+        {toast && <div className={`tb-toast${toast.dayRec ? ' rec' : ''}`} role="status" aria-live="polite">
+            <span className="ic">{toast.dayRec ? '🏆' : '⚡'}</span>
+            <div><div className="a">{toast.dayRec ? 'שיא יומי חדש!' : 'הקפה מהירה של המקצה'}</div><div className="b">{toast.row.label} · קארט {toast.row.kart}</div></div>
+            <bdi className="tm">{L.fmt(toast.row.best)}</bdi>
+        </div>}
         {lastCall && <div className="ll-call" role="status" aria-live="assertive" onClick={() => setLastCall(false)}>
             <div className="ll-giant" aria-hidden="true">{Array.from({ length: 24 }, (_, i) => <i key={i} style={{ '--i': i } as React.CSSProperties} />)}</div>
             <div className="ll-text"><b>הקפה אחרונה</b><span>LAST LAP</span></div>
@@ -572,13 +666,13 @@ function liveRowsOf(core: L.Core, timing: L.DriverTiming[]): BoardRow[] {
         const d = drivers.find(x => x.key === t.key)!;
         const gap = i === 0 || !leader ? '' : gapTo(t.total, t.laps.length, leader.laps);
         const grid = drivers.findIndex(x => x.key === t.key) + 1;
-        return { key: t.key, pos: i + 1, kart: d.kart, label: d.label, laps: t.laps.length, best: t.best, last: t.last, gap, finished: t.finished, isBest: t.best != null && t.best === bestAll, gained: t.laps.length ? grid - (i + 1) : null };
+        return { key: t.key, pos: i + 1, kart: d.kart, label: d.label, laps: t.laps.length, best: t.best, last: t.last, gap, finished: t.finished, isBest: t.best != null && t.best === bestAll, gained: t.laps.length ? grid - (i + 1) : null, lapTimes: t.laps, total: t.at ?? t.total };
     });
 }
 
 function resultRowsOf(r: L.Result): BoardRow[] {
     const bAll = Math.min(...r.rows.map(x => x.best ?? Infinity));
-    return r.rows.map((x, i) => ({ key: `${x.pos}`, pos: x.pos, kart: x.kart, label: x.label, laps: x.laps.length, best: x.best, last: x.laps.length ? x.laps[x.laps.length - 1] : null, gap: i === 0 ? '' : gapTo(x.total, x.laps.length, r.rows[0].laps), finished: r.simulated ? x.laps.length >= r.laps : true, isBest: x.best != null && x.best === bAll, gained: null }));
+    return r.rows.map((x, i) => ({ key: `${x.pos}`, pos: x.pos, kart: x.kart, label: x.label, laps: x.laps.length, best: x.best, last: x.laps.length ? x.laps[x.laps.length - 1] : null, gap: i === 0 ? '' : gapTo(x.total, x.laps.length, r.rows[0].laps), finished: r.simulated ? x.laps.length >= r.laps : true, isBest: x.best != null && x.best === bAll, gained: null, lapTimes: x.laps, total: x.total }));
 }
 
 const mmss = (ms: number) => { const s = Math.ceil(ms / 1000); return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
@@ -586,7 +680,7 @@ const mmss = (ms: number) => { const s = Math.ceil(ms / 1000); return `${String(
 /** The venue screen: switches by itself between lineup (call / next / empty) and live timing. */
 /** Live board from RentiX (real track timing, read-only). */
 /** Real timing board. When staff run a heat in the app at the same time (quick start), the app's clock, title and last-lap call lead. */
-function ExtWall({ ext, onClose, controls, app }: { ext: R.ExtBoard; onClose: () => void; controls?: React.ReactNode; app?: { title: string; sub: string; countdown?: string; lastLap: boolean; ended: boolean } }) {
+function ExtWall({ ext, onClose, controls, app, hist, now }: { ext: R.ExtBoard; onClose: () => void; controls?: React.ReactNode; app?: { title: string; sub: string; countdown?: string; lastLap: boolean; ended: boolean; paused?: boolean }; hist?: L.Result[]; now: number }) {
     const lead = ext.rows[0];
     const bAll = Math.min(...ext.rows.map(r => r.best ?? Infinity));
     const done = app ? app.ended : /finish|checker/i.test(ext.flag);
@@ -596,10 +690,11 @@ function ExtWall({ ext, onClose, controls, app }: { ext: R.ExtBoard; onClose: ()
         gap: i === 0 || r.total == null || lead.total == null ? '' : r.laps === lead.laps ? `+${L.fmt(Math.max(0, r.total - lead.total))}`
             // fewer laps: the leader's race time when it had done as many laps
             : lead.lapTimes && lead.lapTimes.length === lead.laps && r.laps > 0 ? `+${L.fmt(Math.max(0, r.total - (lead.total - lead.lapTimes.slice(r.laps).reduce((a, b) => a + b, 0))))}` : '',
-        finished: done, isBest: r.best != null && r.best === bAll, gained: null }));
-    if (app) return <WallDisplay title={app.title} sub={app.sub} totalLaps={0} state={done ? 'done' : 'live'} countdown={app.countdown} rows={rows} onClose={onClose} real srcName={R.sourceName(ext.src)} controls={controls} lastLap={app.lastLap} />;
+        finished: done, isBest: r.best != null && r.best === bAll, gained: null, lapTimes: r.lapTimes, total: r.total }));
+    const day = dayBestsOf(hist, rows, now);
+    if (app) return <WallDisplay title={app.title} sub={app.sub} totalLaps={0} state={done ? 'done' : 'live'} countdown={app.countdown} rows={rows} onClose={onClose} real srcName={R.sourceName(ext.src)} controls={controls} lastLap={app.lastLap} paused={app.paused} day={day} />;
     return <WallDisplay title={ext.run || 'מקצה'} sub={done ? 'הסתיים · תוצאות' : `על המסלול · זמנים מהמסלול${ext.flag ? ` · ${ext.flag}` : ''}`} totalLaps={0} state={done ? 'done' : 'live'}
-        clock={ext.raceTime != null ? L.fmt(ext.raceTime) : undefined} countdown={ext.timeToGo ? mmss(ext.timeToGo) : undefined} rows={rows} onClose={onClose} real srcName={R.sourceName(ext.src)} controls={controls} />;
+        clock={ext.raceTime != null ? L.fmt(ext.raceTime) : undefined} countdown={ext.timeToGo ? mmss(ext.timeToGo) : undefined} rows={rows} onClose={onClose} real srcName={R.sourceName(ext.src)} controls={controls} day={day} paused={/red/i.test(ext.flag)} />;
 }
 
 /** Polls the timing bridge on this computer (dk-bridge, or the older rentix-bridge.ps1). Not running = no live data.
@@ -621,16 +716,16 @@ function useRentix(): RxState {
     return st;
 }
 
-export function TrackScreen({ core, now, onClose, ext, ctl }: { core: L.Core; now: number; onClose: () => void; ext?: R.ExtBoard | null; ctl?: RaceCtl }) {
+export function TrackScreen({ core, now, onClose, ext, ctl, hist }: { core: L.Core; now: number; onClose: () => void; ext?: R.ExtBoard | null; ctl?: RaceCtl; hist?: L.Result[] }) {
     const controls = ctl ? <RaceControl core={core} now={now} compact extLive={R.extActive(ext)} {...ctl} /> : undefined;
     // real timing from RentiX wins over the simulation while it has a heat
     if (R.extActive(ext)) {
         const h = L.runningHeat(core);
         const left = h ? L.timeLeft(core.live, now) : null;
         const ended = L.isEnded(core);
-        const app = h ? { title: `מקצה ${h.num}`, ended, countdown: left != null ? mmss(left) : undefined, lastLap: !ended && L.isLastLap(core.live, now),
+        const app = h ? { title: `מקצה ${h.num}`, ended, paused: L.isPaused(core), countdown: left != null ? mmss(left) : undefined, lastLap: !ended && L.isLastLap(core.live, now),
             sub: ended ? 'הסתיים · תוצאות' : L.isPaused(core) ? 'המקצה עצור · דגל אדום' : left === 0 ? 'הזמן נגמר · הקפה אחרונה' : L.isLastLap(core.live, now) ? 'הקפה אחרונה' : h.open ? 'התחלה מהירה · קארטים נכנסים לבד' : 'על המסלול · זמנים מהמסלול' } : undefined;
-        return <ExtWall ext={ext} onClose={onClose} controls={controls} app={app} />;
+        return <ExtWall ext={ext} onClose={onClose} controls={controls} app={app} hist={hist} now={now} />;
     }
     const sc = L.screenState(core);
     if (sc.state === 'race' && sc.heat) {
@@ -642,8 +737,9 @@ export function TrackScreen({ core, now, onClose, ext, ctl }: { core: L.Core; no
         const timed = left != null;
         const lastLap = !done && L.isLastLap(core.live, now);
         const sub = done ? 'הסתיים · תוצאות' : L.isPaused(core) ? 'המקצה עצור · דגל אדום' : timed && left === 0 ? 'הזמן נגמר · הקפה אחרונה' : lastLap ? 'הקפה אחרונה' : 'על המסלול · בלייב';
-        return <WallDisplay title={`מקצה ${sc.heat.num}`} sub={timed ? `${sub} · ${Math.round(core.live!.durationMs! / 60_000)} דק׳` : sub} totalLaps={timed ? 0 : core.settings.laps} state={done ? 'done' : 'live'}
-            clock={L.fmt(Math.min(L.raceClock(timing, el), 3_600_000))} countdown={mmss(timed ? left : L.estRemaining(timing, el, core.settings.laps))} rows={liveRowsOf(core, timing)} onClose={onClose} controls={controls} lastLap={lastLap}
+        const rows = liveRowsOf(core, timing);
+        return <WallDisplay day={dayBestsOf(hist, rows, now)} paused={L.isPaused(core)} title={`מקצה ${sc.heat.num}`} sub={timed ? `${sub} · ${Math.round(core.live!.durationMs! / 60_000)} דק׳` : sub} totalLaps={timed ? 0 : core.settings.laps} state={done ? 'done' : 'live'}
+            clock={L.fmt(Math.min(L.raceClock(timing, el), 3_600_000))} countdown={mmss(timed ? left : L.estRemaining(timing, el, core.settings.laps))} rows={rows} onClose={onClose} controls={controls} lastLap={lastLap}
             footer={called ? <><b>נקראים למסלול:</b> מקצה {called.num} ({L.heatCount(called)} נהגים)</> : undefined} />;
     }
     return <CallDisplay core={core} state={sc.state === 'race' ? 'empty' : sc.state} heat={sc.heat} onClose={onClose} controls={controls} />;
@@ -1209,7 +1305,7 @@ export function App() {
             {ready && tab === 'history' && <HistoryTab core={core} update={update} hist={hist} now={now} />}
             {ready && tab === 'settings' && <Settings checkinOk={checkinOk} rx={rx} site={<PublicSite session={session} on={broadcast} setOn={setBroadcast} status={pubStatus} />} core={core} update={update} hist={hist} onReset={() => { setAuto(false); setScreen(null); update(() => L.initialCore()); updHist(() => []); }} />}
             <Closing>{persistNote} לא נשלח ולא שולם דבר.</Closing>
-            {ready && screen === 'track' && <TrackScreen core={core} now={now} onClose={() => setScreen(null)} ext={extNow} ctl={{ start, save, cancel, update, quickStart }} />}
+            {ready && screen === 'track' && <TrackScreen core={core} now={now} onClose={() => setScreen(null)} ext={extNow} ctl={{ start, save, cancel, update, quickStart }} hist={hist} />}
             {ready && screen === 'last' && lastRes && <WallDisplay title={`תוצאות · ${L.resultTitle(lastRes)}`} sub={`${dayOf(lastRes.at)} ${timeOf(lastRes.at)}`} totalLaps={lastRes.laps} state="done" rows={resultRowsOf(lastRes)} onClose={() => setScreen(null)} />}
         </div>
     </FileCard>;
@@ -1247,7 +1343,7 @@ export function PublicBoard() {
         <StaffShield />
     </div>;
     return <div className="dk pub">
-        <TrackScreen core={board.core} now={clock} onClose={() => {}} ext={board.ext && now - board.sentAt < 60_000 ? board.ext : null} />
+        <TrackScreen core={board.core} now={clock} onClose={() => {}} ext={board.ext && now - board.sentAt < 60_000 ? board.ext : null} hist={hist} />
         <StaffShield />
         {nav}
         <div className={`pub-conn ${conn === 'SUBSCRIBED' ? 'ok' : ''}`}>{conn === 'SUBSCRIBED' ? '● שידור חי' : 'מתחבר…'}</div>
