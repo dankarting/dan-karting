@@ -7,8 +7,8 @@ import { createClient, type Session } from '@supabase/supabase-js';
 import type * as L from './logic';
 import type { ExtBoard } from './rentix';
 
-export const SUPABASE_URL = 'https://fqytpdapnvbpfonatopt.supabase.co';
-export const SUPABASE_KEY = 'sb_publishable_RANVYVqyzWASfwYdThRXtQ_SHfUjJa9';
+export const SUPABASE_URL = 'https://skfhizzwujtamdbzyikl.supabase.co';
+export const SUPABASE_KEY = 'sb_publishable_WPgfIetO20taTN3dITp3fw_dBn_zFVK';
 const TABLE = 'live_board';
 const ROW = 'main';
 

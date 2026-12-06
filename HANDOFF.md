@@ -13,7 +13,7 @@ Hebrew RTL, phone-first React app. Synthetic data only. No real venue integratio
 - Root URL = read-only public board (PublicBoard in App.tsx): call-up screen and live timing, no login.
   Staff app = same URL with `?staff`, behind a staff sign-in gate (StaffGate). Login takes a user name;
   `admin` maps to admin@dankarting.app (Cloud.staffEmail). The owner creates staff users in Supabase Auth.
-- Backend: Supabase project fqytpdapnvbpfonatopt, table public.live_board (row id 'main', data jsonb).
+- Backend: Supabase project skfhizzwujtamdbzyikl (moved 2026-12-06 from paused fqytpdapnvbpfonatopt; full setup SQL: docs/new-project-setup.sql), table public.live_board (row id 'main', data jsonb).
   RLS: anyone can SELECT; only `authenticated` can UPDATE. Sign-ups must stay DISABLED in Supabase Auth so only
   staff accounts the owner creates can sign in. Realtime publication includes the table. Setup SQL: docs/supabase-setup.sql.
 - src/cloud.ts: client (publishable key, public by design), publishBoard / fetchBoard / subscribeBoard / signIn.
