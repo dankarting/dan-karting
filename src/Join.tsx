@@ -89,6 +89,7 @@ export function JoinPage() {
             {code ? <div className="tj-ok">✓ הכרטיס נסרק</div> : busy ? null : <TicketScanner onCode={c => void sendTicket(c, tname)} />}
             {err && <p className="err" role="alert">{err}</p>}
             <button type="submit" className="kb primary join-go" disabled={busy || !tname.trim() || !code}>{busy ? 'רושם…' : 'הרשמה'}</button>
+            <a className="tj-board ghost" href={location.pathname}>📺 לצפייה בלוח הזמנים החי</a>
         </form>}
 
         {step === 'done' && me && <TicketDone me={me} onAgain={() => { saveMe(null); setMe(null); reset(); }} />}

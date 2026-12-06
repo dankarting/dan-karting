@@ -879,3 +879,4 @@ body { background: #0b0b0c; }
 .tj-check { width: 84px; height: 84px; margin: 0 auto 8px; border-radius: 50%; background: #16a34a; color: #fff; display: grid; place-items: center; font-size: 46px; font-weight: 900; }
 .tj-heat { font-size: 26px; font-weight: 700; margin: 6px 0; } .tj-heat b { font-size: 64px; font-weight: 900; color: var(--dk-yellow, #ffd400); display: block; line-height: 1; }
 .tj-board { display: block; margin: 18px 0 6px; padding: 15px; border-radius: 12px; background: #e10600; color: #fff; font-weight: 800; font-size: 18px; text-decoration: none; text-align: center; }
+.tj-board.ghost { background: transparent; border: 1px solid rgba(255,255,255,.25); color: #e5e7eb; font-size: 16px; margin-top: 12px; }
