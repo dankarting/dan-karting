@@ -880,3 +880,13 @@ body { background: #0b0b0c; }
 .tj-heat { font-size: 26px; font-weight: 700; margin: 6px 0; } .tj-heat b { font-size: 64px; font-weight: 900; color: var(--dk-yellow, #ffd400); display: block; line-height: 1; }
 .tj-board { display: block; margin: 18px 0 6px; padding: 15px; border-radius: 12px; background: #e10600; color: #fff; font-weight: 800; font-size: 18px; text-decoration: none; text-align: center; }
 .tj-board.ghost { background: transparent; border: 1px solid rgba(255,255,255,.25); color: #e5e7eb; font-size: 16px; margin-top: 12px; }
+.tj-steps { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 0 auto 14px; }
+.tj-steps i { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-weight: 900; background: #262a33; color: #9aa3b2; }
+.tj-steps i.on { background: #e10600; color: #fff; } .tj-steps i.done { background: #16a34a; color: #fff; }
+.tj-steps b { width: 46px; height: 4px; border-radius: 2px; background: #262a33; } .tj-steps b.on { background: #16a34a; }
+.tj-big { font-size: 30px !important; text-align: center; margin: 0 0 6px; }
+.tj-hint { text-align: center; color: #c7ccd6; font-size: 17px; margin: 0 0 12px; }
+.tj-name { font-size: 24px !important; text-align: center; padding: 18px !important; }
+.tj-go { font-size: 24px !important; padding: 18px !important; margin-top: 14px; }
+.tj .join-link { display: block; margin: 12px auto 0; }
+.join .join-logo { width: 110px !important; height: auto; margin: 4px auto 10px !important; }

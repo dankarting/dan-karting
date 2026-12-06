@@ -10,6 +10,16 @@ import * as L from './logic';
 const ME_KEY = 'dankart.join.me.v1';
 type Me = { cid: number; name: string; until: number; ticket?: boolean };
 function readMe(): Me | null { try { const m = JSON.parse(localStorage.getItem(ME_KEY) || 'null') as Me | null; return m && m.until > Date.now() ? m : null; } catch { return null; } }
+// The name typed last time on this phone: next visit it is already filled in (one tap).
+const NAME_KEY = 'dankart.join.name.v1';
+const lastName = () => { try { return localStorage.getItem(NAME_KEY) || ''; } catch { return ''; } };
+/** Ticket number from the address (?t=123, for tickets whose QR is a link to this page) or from a scanned link. */
+export function ticketOf(raw: string | null): string {
+    if (!raw) return '';
+    const v = raw.trim();
+    try { const u = new URL(v); const t = u.searchParams.get('t'); if (t) return t.trim(); } catch { /* not a link */ }
+    return v;
+}
 function saveMe(m: Me | null) { try { if (m) localStorage.setItem(ME_KEY, JSON.stringify(m)); else localStorage.removeItem(ME_KEY); } catch { /* memory only */ } }
 
 const LOGO_SRC = 'dan-karting-logo.jpg';
@@ -18,14 +28,15 @@ function JoinLogo() {
     return ok ? <img className="join-logo" src={LOGO_SRC} alt="Dan Karting" onError={() => setOk(false)} /> : <div className="join-word">DAN KARTING</div>;
 }
 
-type Step = 'name' | 'done' | 'id' | 'who' | 'me' | 'hist';
+type Step = 'scan' | 'name' | 'done' | 'id' | 'who' | 'me' | 'hist';
 
 export function JoinPage() {
     const [me, setMe] = useState<Me | null>(() => readMe());
     const idMode = new URLSearchParams(location.search).has('id'); // old ID-number check-in and history: ?join&id
-    const [step, setStep] = useState<Step>(() => { const m = readMe(); return m ? (m.ticket ? 'done' as Step : idMode ? 'me' : 'name') : idMode ? 'id' : 'name'; });
-    const [code, setCode] = useState('');
-    const [tname, setTname] = useState('');
+    const urlTicket = ticketOf(new URLSearchParams(location.search).get('t'));
+    const [step, setStep] = useState<Step>(() => { const m = readMe(); if (urlTicket && !idMode) return 'name'; return m ? (m.ticket ? 'done' as Step : idMode ? 'me' : 'scan') : idMode ? 'id' : 'scan'; });
+    const [code, setCode] = useState(urlTicket);
+    const [tname, setTname] = useState(() => lastName());
     const [tz, setTz] = useState('');
     const [saved, setSaved] = useState<string[]>([]);
     const [pick, setPick] = useState<boolean[]>([]);
@@ -38,7 +49,7 @@ export function JoinPage() {
     const idRef = useRef<HTMLInputElement>(null);
     useEffect(() => { idRef.current?.focus(); }, []);
 
-    const reset = () => { setStep(idMode ? 'id' : 'name'); setTname(''); setCode(''); setTz(''); setSaved([]); setPick([]); setFresh(['']); setMinutes(10); setErr(''); setSent([]); setHist(null); };
+    const reset = () => { setStep(idMode ? 'id' : 'scan'); setTname(lastName()); setCode(''); setTz(''); setSaved([]); setPick([]); setFresh(['']); setMinutes(10); setErr(''); setSent([]); setHist(null); };
     // Customers' area: best lap and rides by ID number. The number stays in this page's memory only (gone on reload).
     const openHist = async () => {
         if (!Cloud.validTz(tz)) { setErr('מספר תעודת הזהות לא תקין. בדקו את כל 9 הספרות.'); return; }
@@ -71,25 +82,35 @@ export function JoinPage() {
     };
 
     const sendTicket = async (c: string, n: string) => {
-        if (!n.trim()) { setCode(c); setErr(''); return; } // scanned first: waits for the name
         setBusy(true); setErr('');
         const r = await Cloud.ticketJoin(c, n.trim());
         setBusy(false);
-        if (typeof r === 'string') { setErr(r); setCode(''); return; }
+        if (typeof r === 'string') { setErr(r); setCode(''); setStep('scan'); return; }
+        try { localStorage.setItem(NAME_KEY, n.trim()); } catch { /* fine */ }
+        if (urlTicket) history.replaceState(null, '', location.pathname + '?join');
         const mine = { cid: -r.id, name: n.trim(), until: Date.now() + 12 * 3600_000, ticket: true };
         saveMe(mine); setMe(mine); setStep('done');
     };
 
     return <div className="dk join" dir="rtl">
         <JoinLogo />
-        {step === 'name' && <form className="join-card tj" onSubmit={e => { e.preventDefault(); if (!tname.trim()) { setErr('כתבו את השם שלכם'); return; } if (code) void sendTicket(code, tname); else setErr('סרקו את הכרטיס מהקופה'); }}>
-            <h1>הרשמה למקצה 🏁</h1>
-            <input className="inp join-name" value={tname} maxLength={24} placeholder="השם שלכם" aria-label="השם שלכם"
-                onChange={e => { setErr(''); setTname(e.target.value); }} />
-            {code ? <div className="tj-ok">✓ הכרטיס נסרק</div> : busy ? null : <TicketScanner onCode={c => void sendTicket(c, tname)} />}
+        {step === 'scan' && <div className="join-card tj">
+            <div className="tj-steps" aria-hidden="true"><i className="on">1</i><b /><i>2</i></div>
+            <h1 className="tj-big">📷 סרקו את הכרטיס</h1>
+            <p className="tj-hint">שימו את הקוד שעל הכרטיס בתוך המסגרת</p>
             {err && <p className="err" role="alert">{err}</p>}
-            <button type="submit" className="kb primary join-go" disabled={busy || !tname.trim() || !code}>{busy ? 'רושם…' : 'הרשמה'}</button>
+            {!busy && <TicketScanner onCode={c => { setErr(''); setCode(ticketOf(c)); setStep('name'); }} />}
             <a className="tj-board ghost" href={location.pathname}>📺 לצפייה בלוח הזמנים החי</a>
+        </div>}
+
+        {step === 'name' && <form className="join-card tj" onSubmit={e => { e.preventDefault(); if (!tname.trim()) { setErr('כתבו את השם שלכם'); return; } void sendTicket(code, tname); }}>
+            <div className="tj-steps" aria-hidden="true"><i className="done">✓</i><b className="on" /><i className="on">2</i></div>
+            <h1 className="tj-big">✍️ איך קוראים לך?</h1>
+            <input className="inp join-name tj-name" value={tname} maxLength={24} placeholder="השם שלך" aria-label="השם שלך" autoFocus enterKeyHint="go"
+                onChange={e => { setErr(''); setTname(e.target.value); }} />
+            {err && <p className="err" role="alert">{err}</p>}
+            <button type="submit" className="kb primary join-go tj-go" disabled={busy || !tname.trim()}>{busy ? 'רושם…' : '🏁 יאללה!'}</button>
+            <button type="button" className="join-link" onClick={() => { setCode(''); setErr(''); setStep('scan'); }}>סריקה מחדש</button>
         </form>}
 
         {step === 'done' && me && <TicketDone me={me} onAgain={() => { saveMe(null); setMe(null); reset(); }} />}
@@ -236,6 +257,7 @@ function TicketScanner({ onCode }: { onCode: (code: string) => void }) {
     const video = useRef<HTMLVideoElement>(null);
     const [camErr, setCamErr] = useState('');
     const [typed, setTyped] = useState('');
+    const [typing, setTyping] = useState(false);
     const done = useRef(false);
     const cb = useRef(onCode); cb.current = onCode;
     useEffect(() => {
@@ -276,10 +298,10 @@ function TicketScanner({ onCode }: { onCode: (code: string) => void }) {
     return <div className="scan">
         {!camErr && <div className="scan-view"><video ref={video} playsInline muted /><i className="scan-frame" aria-hidden="true" /></div>}
         {camErr && <p className="err" role="alert">{camErr}</p>}
-        <form className="scan-type" onSubmit={e => { e.preventDefault(); if (typed.trim().length >= 3) onCode(typed.trim()); }}>
+        {!typing && !camErr ? <button type="button" className="join-link" onClick={() => setTyping(true)}>הקוד לא נסרק? הקלידו את המספר</button> : <form className="scan-type" onSubmit={e => { e.preventDefault(); if (typed.trim().length >= 3) onCode(typed.trim()); }}>
             <input className="inp" dir="ltr" inputMode="numeric" placeholder="או הקלידו את מספר הכרטיס" aria-label="מספר הכרטיס" value={typed} onChange={e => setTyped(e.target.value)} />
-            <button type="submit" className="kb ghost" disabled={typed.trim().length < 3}>שליחה</button>
-        </form>
+            <button type="submit" className="kb ghost" disabled={typed.trim().length < 3}>המשך</button>
+        </form>}
     </div>;
 }
 
