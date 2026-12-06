@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Callout, Closing, CopyButton, FileCard, Group, Header, useLocalState } from '@instinct/files';
+import { Callout, Closing, CopyButton, FileCard, Group, useLocalState } from '@instinct/files';
 import * as L from './logic';
 import * as Cloud from './cloud';
 import * as R from './rentix';
@@ -463,11 +463,41 @@ function Lights({ state }: { state: 'live' | 'done' | 'wait' }) {
     return <span className={`tb-lights ${state}`} aria-label={state === 'live' ? 'מקצה פעיל' : 'ממתין'}>{[0, 1, 2, 3].map(i => <i key={i} />)}</span>;
 }
 
+/** The timing tower: one row per driver, with trend, last/best lap colours, gap and interval. Used on the venue screen and in the staff race control. */
+function TimingTable({ rows, dense, live, totalLaps = 0 }: { rows: BoardRow[]; dense?: boolean; live?: boolean; totalLaps?: number }) {
+    const listRef = useRef<HTMLOListElement>(null);
+    useRankAnimation(listRef, rows.map(r => r.key).join('|'));
+    const bestAll = Math.min(...rows.map(r => r.best ?? Infinity));
+    const leader = rows[0];
+    return (
+        <ol ref={listRef} className={`t2-rows${dense ? ' dense' : ''}`}>
+                <li className="t2-row t2-cols" aria-hidden="true"><span>מק׳</span><span>קארט</span><span>נהג</span><span>מגמה</span><span>אחרונה</span><span>הכי מהירה</span><span>פער</span><span>לפניו</span><span>הקפות</span></li>
+                {rows.map((r, i) => {
+                    const lt = r.lapTimes ?? [];
+                    const tail = lt.slice(-5);
+                    const lo = Math.min(...tail), hi = Math.max(...tail);
+                    const lastCls = r.last == null ? '' : r.last === bestAll ? ' ob' : r.last === r.best ? ' pb' : r.best != null && r.last > r.best * 1.04 ? ' slow' : '';
+                    const gap = i === 0 ? '' : (leader && gapBetween(r, leader)) ?? r.gap;
+                    const intv = i === 0 ? '' : gapBetween(r, rows[i - 1]) ?? '';
+                    return <li key={r.key} data-k={r.key} className={`t2-row p${r.pos}${r.pos === 1 ? ' lead' : ''}`}>
+                        <span className="t2-pos">{r.pos}</span>
+                        <span className="t2-kart">{r.kart}</span>
+                        <span className="t2-name"><span>{r.label}</span>{r.gained ? <em dir="ltr" className={r.gained > 0 ? 'up' : 'down'}>{r.gained > 0 ? `▲${r.gained}` : `▼${-r.gained}`}</em> : null}</span>
+                        <span className="tb-trend" aria-hidden="true">{tail.map((t, j) => <b key={j} className={t === bestAll ? 'ob' : t === r.best ? 'pb' : ''} style={{ height: `${hi > lo ? 30 + 70 * (hi - t) / (hi - lo) : 60}%` }} />)}</span>
+                        <span className={`t2-last${lastCls}`}><bdi>{L.fmt(r.last)}</bdi></span>
+                        <span className={`t2-best${r.isBest ? ' ob' : ''}`}><bdi>{L.fmt(r.best)}</bdi></span>
+                        <span className={`t2-gap${i === 0 ? ' lead' : ''}`}>{i === 0 ? (r.laps ? 'מוביל' : '') : <GapText g={gap} />}</span>
+                        <span className="tb-int"><GapText g={intv} /></span>
+                        <span className="t2-laps">{totalLaps ? `${r.laps}/${totalLaps}` : r.laps}{r.finished && !live ? '' : r.finished ? ' ✓' : ''}</span>
+                    </li>;
+                })}
+            </ol>
+    );
+}
+
 function WallDisplay(p: { title: string; sub: string; totalLaps: number; clock?: string; countdown?: string; state: 'live' | 'done' | 'wait'; rows: BoardRow[]; footer?: React.ReactNode; onClose: () => void; real?: boolean; srcName?: string; controls?: React.ReactNode; lastLap?: boolean; day?: DayBest[]; paused?: boolean; noPodium?: boolean }) {
     useEscape(p.onClose);
     const dense = p.rows.length > 10;
-    const listRef = useRef<HTMLOListElement>(null);
-    useRankAnimation(listRef, p.rows.map(r => r.key).join('|'));
     // podium at the end of a heat: shown for a few seconds over the results, tap to close
     const [podium, setPodium] = useState(false);
     // last-lap call: giant checkered flag waves across the screen for 3.5 s when the heat enters its final 30 s
@@ -509,7 +539,6 @@ function WallDisplay(p: { title: string; sub: string; totalLaps: number; clock?:
     }, [bestKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const flag = p.state === 'done' ? ['chk', 'דגל משובץ · הסתיים'] : p.paused ? ['red', 'דגל אדום · עצירה'] : p.lastLap ? ['white', 'הקפה אחרונה'] : p.state === 'live' ? ['green', 'דגל ירוק · במסלול'] : ['wait', 'ממתינים'];
-    const leader = p.rows[0];
     const showSide = day.length > 0 || !!bestRow || !!p.footer;
     return <div className={`wall tboard tb2${p.lastLap ? ' lastlap' : ''}`} role="dialog" aria-label="לוח זמנים">
         <header className="tb-head">
@@ -526,28 +555,7 @@ function WallDisplay(p: { title: string; sub: string; totalLaps: number; clock?:
         </header>
         {!p.real && <div className="wall-sim">סימולציה · נתוני דמה · לא שעון אמיתי</div>}
         <div className={`tb-main${showSide ? ' side' : ''}`}>
-            <ol ref={listRef} className={`t2-rows${dense ? ' dense' : ''}`}>
-                <li className="t2-row t2-cols" aria-hidden="true"><span>מק׳</span><span>קארט</span><span>נהג</span><span>מגמה</span><span>אחרונה</span><span>הכי מהירה</span><span>פער</span><span>לפניו</span><span>הקפות</span></li>
-                {p.rows.map((r, i) => {
-                    const lt = r.lapTimes ?? [];
-                    const tail = lt.slice(-5);
-                    const lo = Math.min(...tail), hi = Math.max(...tail);
-                    const lastCls = r.last == null ? '' : r.last === bestAll ? ' ob' : r.last === r.best ? ' pb' : r.best != null && r.last > r.best * 1.04 ? ' slow' : '';
-                    const gap = i === 0 ? '' : (leader && gapBetween(r, leader)) ?? r.gap;
-                    const intv = i === 0 ? '' : gapBetween(r, p.rows[i - 1]) ?? '';
-                    return <li key={r.key} data-k={r.key} className={`t2-row p${r.pos}${r.pos === 1 ? ' lead' : ''}`}>
-                        <span className="t2-pos">{r.pos}</span>
-                        <span className="t2-kart">{r.kart}</span>
-                        <span className="t2-name"><span>{r.label}</span>{r.gained ? <em dir="ltr" className={r.gained > 0 ? 'up' : 'down'}>{r.gained > 0 ? `▲${r.gained}` : `▼${-r.gained}`}</em> : null}</span>
-                        <span className="tb-trend" aria-hidden="true">{tail.map((t, j) => <b key={j} className={t === bestAll ? 'ob' : t === r.best ? 'pb' : ''} style={{ height: `${hi > lo ? 30 + 70 * (hi - t) / (hi - lo) : 60}%` }} />)}</span>
-                        <span className={`t2-last${lastCls}`}><bdi>{L.fmt(r.last)}</bdi></span>
-                        <span className={`t2-best${r.isBest ? ' ob' : ''}`}><bdi>{L.fmt(r.best)}</bdi></span>
-                        <span className={`t2-gap${i === 0 ? ' lead' : ''}`}>{i === 0 ? (r.laps ? 'מוביל' : '') : <GapText g={gap} />}</span>
-                        <span className="tb-int"><GapText g={intv} /></span>
-                        <span className="t2-laps">{p.totalLaps ? `${r.laps}/${p.totalLaps}` : r.laps}{r.finished && p.state !== 'live' ? '' : r.finished ? ' ✓' : ''}</span>
-                    </li>;
-                })}
-            </ol>
+            <TimingTable rows={p.rows} dense={dense} live={p.state === 'live'} totalLaps={p.totalLaps} />
             {showSide && <aside className="tb-side">
                 {bestRow && <div className="tb-card tb-rec"><div className="tb-ct"><span>⚡ הקפה מהירה במקצה</span></div><bdi className="tb-big">{L.fmt(bestRow.best)}</bdi><div className="tb-who">{bestRow.label} · קארט {bestRow.kart}</div></div>}
                 {day.length > 0 && <div className="tb-card"><div className="tb-ct"><span>🏆 הכי מהירים היום</span><span>{day.length} נהגים</span></div>
@@ -681,9 +689,18 @@ const mmss = (ms: number) => { const s = Math.ceil(ms / 1000); return `${String(
 /** Live board from RentiX (real track timing, read-only). */
 /** Real timing board. When staff run a heat in the app at the same time (quick start), the app's clock, title and last-lap call lead. */
 function ExtWall({ ext, onClose, controls, app, hist, now }: { ext: R.ExtBoard; onClose: () => void; controls?: React.ReactNode; app?: { title: string; sub: string; countdown?: string; lastLap: boolean; ended: boolean; paused?: boolean }; hist?: L.Result[]; now: number }) {
+    const done = app ? app.ended : /finish|checker/i.test(ext.flag);
+    const rows = extRowsOf(ext, done);
+    const day = dayBestsOf(hist, rows, now);
+    if (app) return <WallDisplay title={app.title} sub={app.sub} totalLaps={0} state={done ? 'done' : 'live'} countdown={app.countdown} rows={rows} onClose={onClose} real srcName={R.sourceName(ext.src)} controls={controls} lastLap={app.lastLap} paused={app.paused} day={day} />;
+    return <WallDisplay title={ext.run || 'מקצה'} sub={done ? 'הסתיים · תוצאות' : `על המסלול · זמנים מהמסלול${ext.flag ? ` · ${ext.flag}` : ''}`} totalLaps={0} state={done ? 'done' : 'live'}
+        clock={ext.raceTime != null ? L.fmt(ext.raceTime) : undefined} countdown={ext.timeToGo ? mmss(ext.timeToGo) : undefined} rows={rows} onClose={onClose} real srcName={R.sourceName(ext.src)} controls={controls} day={day} paused={/red/i.test(ext.flag)} />;
+}
+
+/** Board rows from the track timing (RentiX or the decoder). */
+function extRowsOf(ext: R.ExtBoard, done: boolean): BoardRow[] {
     const lead = ext.rows[0];
     const bAll = Math.min(...ext.rows.map(r => r.best ?? Infinity));
-    const done = app ? app.ended : /finish|checker/i.test(ext.flag);
     const seen = new Set<string>(); // stable key per driver so a place change animates
     const keyOf = (r: { kart: number; name: string }, i: number) => { let k = `${r.kart}-${r.name}`; if (seen.has(k)) k += `-${i}`; seen.add(k); return k; };
     const rows: BoardRow[] = ext.rows.map((r, i) => ({ key: keyOf(r, i), pos: r.pos, kart: r.kart, label: r.name, laps: r.laps, best: r.best, last: r.last,
@@ -691,10 +708,7 @@ function ExtWall({ ext, onClose, controls, app, hist, now }: { ext: R.ExtBoard; 
             // fewer laps: the leader's race time when it had done as many laps
             : lead.lapTimes && lead.lapTimes.length === lead.laps && r.laps > 0 ? `+${L.fmt(Math.max(0, r.total - (lead.total - lead.lapTimes.slice(r.laps).reduce((a, b) => a + b, 0))))}` : '',
         finished: done, isBest: r.best != null && r.best === bAll, gained: null, lapTimes: r.lapTimes, total: r.total }));
-    const day = dayBestsOf(hist, rows, now);
-    if (app) return <WallDisplay title={app.title} sub={app.sub} totalLaps={0} state={done ? 'done' : 'live'} countdown={app.countdown} rows={rows} onClose={onClose} real srcName={R.sourceName(ext.src)} controls={controls} lastLap={app.lastLap} paused={app.paused} day={day} />;
-    return <WallDisplay title={ext.run || 'מקצה'} sub={done ? 'הסתיים · תוצאות' : `על המסלול · זמנים מהמסלול${ext.flag ? ` · ${ext.flag}` : ''}`} totalLaps={0} state={done ? 'done' : 'live'}
-        clock={ext.raceTime != null ? L.fmt(ext.raceTime) : undefined} countdown={ext.timeToGo ? mmss(ext.timeToGo) : undefined} rows={rows} onClose={onClose} real srcName={R.sourceName(ext.src)} controls={controls} day={day} paused={/red/i.test(ext.flag)} />;
+    return rows;
 }
 
 /** Polls the timing bridge on this computer (dk-bridge, or the older rentix-bridge.ps1). Not running = no live data.
@@ -820,82 +834,63 @@ function Live({ core, update, now, hist, auto, setAuto, openScreen, save, start,
     const [editId, setEditId] = useState<string | null>(null);
     const heat = L.runningHeat(core);
     const timing = L.liveTiming(core, now);
-    const rows = liveRowsOf(core, timing);
-    const done = !!heat && L.allFinished(timing);
-    const elapsed = L.elapsedOf(core.live, now);
+    const simRows = liveRowsOf(core, timing);
+    const rows = ext ? extRowsOf(ext, heat ? L.isEnded(core) : /finish|checker/i.test(ext.flag)) : simRows;
     const qList = L.queueOf(core);
     const calledH = L.calledHeat(core);
     const lastRes = hist[0];
     const nextUp = calledH ?? qList[0];
-    const autoNext = !auto ? '' : heat ? (done ? 'הדמו: מציג תוצאות, קורא למקצה הבא ושומר לבד.' : 'הדמו: המקצה על המסלול. כשהזמן ייגמר והנהגים יסיימו את ההקפה, התוצאות יוצגו וישמרו לבד.')
-        : calledH ? (L.startBlockers(core, calledH).length ? `הדמו ממתין: מקצה ${calledH.num} לא יכול לעלות (${L.startBlockers(core, calledH).join(', ')}).` : `הדמו: מקצה ${calledH.num} נקרא. לחץ "התחל מקצה" כשהנהגים מוכנים.`)
-            : qList[0] ? `הדמו: יקרא למקצה ${qList[0].num} עוד רגע.` : 'הדמו ממתין: אין מקצה מאושר בתור. אשר מקצה בלשונית מקצים.';
-
-    return <Group label="מסלול ותור" heading>
-        {ext && <div className="rx-card" aria-label={`זמנים מהמסלול (${R.sourceName(ext.src)})`}>
-            <div className="itop"><strong>{ext.run || 'מקצה'} · זמנים מהמסלול</strong><span className="badge rx">{R.sourceName(ext.src)} · אמיתי</span></div>
-            <p className="meta">{ext.raceTime != null ? `זמן ${L.fmt(ext.raceTime)}` : ''}{ext.timeToGo ? ` · נותר ${mmss(ext.timeToGo)}` : ''}{ext.flag ? ` · ${ext.flag}` : ''}. {ext.src === 'decoder' ? 'נקרא ישירות מהדקודר: מקצה חדש מתחיל במעבר הראשון אחרי דקה בלי מעברים בקו.' : 'המקצה מנוהל ב-RentiX; כאן רק מוצג ונשלח למסך הלקוחות.'}</p>
-            {R.unmappedTx(ext, core.settings.transponders).length > 0 && <p className="warn">טרנספונדרים בלי קארט: {R.unmappedTx(ext, core.settings.transponders).join(', ')}. שייך בהגדרות ← שעון הקפות.</p>}
-            <ol className="board">{ext.rows.map(r => <li key={`${r.kart}-${r.pos}`} className="brow"><span className="pos">{r.pos}</span><span className="kart">{r.kart}</span><span className="who">{r.name}<small>{r.laps} הקפות</small></span><span className="times"><b><bdi>{L.fmt(r.best)}</bdi></b><small>אחרונה <bdi>{L.fmt(r.last)}</bdi></small></span></li>)}</ol>
-        </div>}
-        <Callout title="סימולציה, לא שעון אמיתי" tone="warning">הזמנים מומצאים על ידי האפליקציה כדי להדגים את המסך. אין חיבור לשעון ההקפות או למסכים של המסלול. התזמונים של הדמו האוטומטי להמחשה בלבד.</Callout>
-
-        <div className="row-actions">
-            <Btn kind={auto ? 'on' : 'ghost'} onClick={() => { const on = !auto; setAuto(on); if (on) openScreen('track'); }}>{auto ? '■ עצור דמו אוטומטי' : '▶ הפעל דמו אוטומטי'}</Btn>
-            <Btn onClick={() => openScreen('track')}>מסך מסלול</Btn>
-            {!heat && <Btn onClick={() => { update(c => L.demoSetup(c, Date.now())); setAuto(true); openScreen('track'); }}>⚡ הדגמה מלאה בלחיצה</Btn>}
-            <Btn small onClick={() => update(L.fillDemoNames)}>מלא שמות דמו</Btn>
-        </div>
-        <p className="meta">{auto ? autoNext : 'תור פשוט, בלי שעות: המקצים המאושרים לפי הסדר. "מסך מסלול" הוא המסך הגדול באתר: הוא עובר לבד בין קריאה, הבא בתור ומירוץ. בדמו האוטומטי המסך קורא, מציג תוצאות וממשיך לבד, אבל מקצה מתחיל רק בלחיצה על "התחל מקצה". הקופאית יכולה לשנות הרכב בכל שלב בלשונית מקצים.'}</p>
-
+    const shown = rows.length > 0 ? rows : !heat && lastRes ? resultRowsOf(lastRes) : [];
+    const boardTitle = ext ? `${ext.run || 'מקצה'} · זמנים מהמסלול` : heat ? `על המסלול · מקצה ${heat.num}` : lastRes ? `תוצאות · ${L.resultTitle(lastRes)}` : 'אין מקצה על המסלול';
+    const unmapped = ext ? R.unmappedTx(ext, core.settings.transponders) : [];
+    return <div className="rc2">
         <RaceControl core={core} update={update} now={now} start={start} save={save} cancel={cancel} quickStart={quickStart} extLive={!!ext} />
-        {heat && <section className="panel ontrack" aria-label="על המסלול">
+        <div className="rc2-grid">
+            <section className="rc2-panel rc2-board" aria-label="זמנים">
+                <div className="rc2-ph">
+                    <strong>{boardTitle}</strong>
+                    <span className={`rc2-src${ext ? ' real' : ''}`}>{ext ? `● ${R.sourceName(ext.src)}` : heat ? 'סימולציה' : lastRes && !heat ? timeOf(lastRes.at) : ''}</span>
+                    {heat && !ext && <span className="rc2-speed" role="radiogroup" aria-label="מהירות סימולציה">{SPEEDS.map(s => <button key={s} type="button" role="radio" aria-checked={core.live?.speed === s} className={core.live?.speed === s ? 'on' : ''} onClick={() => update(c => L.setSpeed(c, s, Date.now()))}>x{s}</button>)}</span>}
+                    <button type="button" className="rc2-btn" onClick={() => openScreen('track')}>🖥 מסך מסלול</button>
+                </div>
+                {unmapped.length > 0 && <p className="warn">טרנספונדרים בלי קארט: {unmapped.join(', ')}. שייך בהגדרות ← שעון הקפות.</p>}
+                {shown.length > 0 ? <div className="tb2 rc2-table"><TimingTable rows={shown} live={!!heat || !!ext} /></div>
+                    : <div className="rc2-empty">{heat?.open ? 'התחלה מהירה: מחכים שהקארטים יעברו בקו. כל קארט שעובר נכנס ללוח לבד.' : 'כשמקצה יתחיל, הזמנים יופיעו כאן.'}</div>}
+            </section>
+            <aside className="rc2-panel rc2-queue" aria-label="התור">
+                <div className="rc2-ph"><strong>התור</strong><span className="rc2-count">{qList.length}</span><button type="button" className="rc2-btn" onClick={goHeats}>מקצים ←</button></div>
+                {!heat && <HeatMinutes core={core} update={update} />}
+                {!heat && !calledH && nextUp && <button type="button" className="rc2-call" onClick={() => update(c => L.callHeat(c, nextUp.id))}>📣 קרא למסלול: מקצה {nextUp.num}</button>}
+                {qList.length === 0 ? <p className="rc2-empty small">אין מקצה מאושר בתור.</p> : <ol className="rc2-q">
+                    {qList.map((h, i) => {
+                        const blockers = L.startBlockers(core, h).filter(b => b !== 'מקצה אחר על המסלול');
+                        const ds = L.driversOf(core, h);
+                        return <li key={h.id} className={h.called ? 'called' : ''}>
+                            <div className="rc2-qt"><b>מקצה {h.num}</b><span className={`rc2-tag${h.called ? ' called' : ''}`}>{h.called ? 'נקרא למסלול' : i === 0 ? 'הבא' : 'בתור'}</span><span className="rc2-n">{L.heatCount(h)} נהגים</span></div>
+                            <div className="rc2-qd">{ds.map(d => <span key={d.key}><i>{d.kart}</i>{d.label}</span>)}</div>
+                            <div className="rc2-qa">
+                                {h.called ? <button type="button" onClick={() => update(c => L.uncallHeat(c, h.id))}>בטל קריאה</button> : <button type="button" disabled={!!calledH} onClick={() => update(c => L.callHeat(c, h.id))}>קרא</button>}
+                                <button type="button" className="go" disabled={L.startBlockers(core, h).length > 0} onClick={() => start(h.id)}>▶ התחל</button>
+                                <button type="button" onClick={() => setEditId(editId === h.id ? null : h.id)}>{editId === h.id ? 'סגור' : 'שמות וקארטים'}</button>
+                            </div>
+                            {blockers.length > 0 && <div className="warn">לא יכול לעלות: {blockers.join(', ')}.</div>}
+                            {editId === h.id && <DriverEditor core={core} heat={h} update={update} />}
+                        </li>;
+                    })}
+                </ol>}
+                {lastRes && !heat && <button type="button" className="rc2-btn wide" onClick={() => openScreen('last')}>הצג תוצאה אחרונה על המסך</button>}
+            </aside>
+        </div>
+        <details className="rc2-demo">
+            <summary>דמו וסימולציה</summary>
             <div className="row-actions">
-                <strong className="hnum">על המסלול · מקצה {heat.num}</strong>
-                {L.timeLeft(core.live, now) != null
-                    ? <span className="clock" aria-label="זמן שנותר">נותר {mmss(L.timeLeft(core.live, now)!)}</span>
-                    : <span className="clock" aria-label="זמן שעבר">{L.fmt(Math.min(L.raceClock(timing, elapsed), 3_600_000))}</span>}
+                <Btn kind={auto ? 'on' : 'ghost'} onClick={() => { const on = !auto; setAuto(on); if (on) openScreen('track'); }}>{auto ? '■ עצור דמו אוטומטי' : '▶ הפעל דמו אוטומטי'}</Btn>
+                {!heat && <Btn onClick={() => { update(c => L.demoSetup(c, Date.now())); setAuto(true); openScreen('track'); }}>⚡ הדגמה מלאה בלחיצה</Btn>}
+                <Btn small onClick={() => update(L.fillDemoNames)}>מלא שמות דמו</Btn>
             </div>
-            <div className="chips" role="radiogroup" aria-label="מהירות סימולציה">
-                {SPEEDS.map(s => <button key={s} type="button" role="radio" aria-checked={core.live?.speed === s} className={`chip${core.live?.speed === s ? ' sel' : ''}`} onClick={() => update(c => L.setSpeed(c, s, Date.now()))}>x{s}</button>)}
-            </div>
-            {heat.open && rows.length === 0 && !ext && <p className="meta">התחלה מהירה: מחכים שהקארטים יעברו בקו. כל קארט שעובר נכנס ללוח לבד.</p>}
-            {!(heat.open && ext) && <ol className="board">
-                {rows.map(r => <li key={r.key} className="brow">
-                    <span className="pos">{r.pos}</span>
-                    <span className="kart">{r.kart}</span>
-                    <span className="who">{r.label}<small>{core.live?.durationMs ? `${r.laps} הקפות` : `${r.laps}/${core.settings.laps} הקפות`}{r.finished ? ' · סיים' : ''}</small></span>
-                    <span className="times"><b className={r.isBest ? 'best' : ''}><bdi>{L.fmt(r.best)}</bdi></b><small>אחרונה <bdi>{L.fmt(r.last)}</bdi></small>{r.gap && <small><bdi>{r.gap}</bdi></small>}</span>
-                </li>)}
-            </ol>}
-            <div className="row-actions">
-                <Btn onClick={() => openScreen('track')}>תצוגת מסך</Btn>
-            </div>
-        </section>}
-
-        <h3 className="subhead">התור ({qList.length})</h3>
-        {!heat && <HeatMinutes core={core} update={update} />}
-        {!heat && !calledH && nextUp && <div className="row-actions"><Btn kind="primary" onClick={() => update(c => L.callHeat(c, nextUp.id))}>{`קרא למסלול: מקצה ${nextUp.num}`}</Btn></div>}
-        {qList.length === 0 ? <div className="empty"><p>אין מקצה מאושר בתור.</p><Btn onClick={goHeats}>למקצים</Btn></div> : <ol className="list queue">
-            {qList.map((h, i) => {
-                const blockers = L.startBlockers(core, h);
-                return <li key={h.id} className={`item${h.called ? ' called' : ''}`}>
-                    <div className="itop"><strong>{i + 1}. מקצה {h.num}</strong><span className={`badge ${h.called ? 'called' : 'approved'}`}>{h.called ? 'נקרא למסלול' : i === 0 ? 'הבא' : 'בתור'}</span></div>
-                    <div className="meta">{L.heatCount(h)} נהגים · {L.driversOf(core, h).map(d => `${d.label} (${d.kart})`).join(', ')}</div>
-                    <div className="actions">
-                        {h.called ? <Btn small onClick={() => update(c => L.uncallHeat(c, h.id))}>בטל קריאה</Btn> : <Btn small disabled={!!calledH} onClick={() => update(c => L.callHeat(c, h.id))}>קרא למסלול</Btn>}
-                        <Btn kind="primary" small disabled={blockers.length > 0} onClick={() => start(h.id)}>{h.called ? `▶ התחל מקצה (${L.heatMinutesOf(core)} דק׳)` : 'התחל בלי קריאה'}</Btn>
-                        <Btn small onClick={() => setEditId(editId === h.id ? null : h.id)}>{editId === h.id ? 'סגור' : 'שמות וקארטים'}</Btn>
-                        <Btn small onClick={goHeats}>שנה הרכב</Btn>
-                    </div>
-                    {blockers.length > 0 && !(blockers.length === 1 && blockers[0] === 'מקצה אחר על המסלול') && <div className="warn">לא יכול לעלות: {blockers.filter(b => b !== 'מקצה אחר על המסלול').join(', ')}.</div>}
-                    {editId === h.id && <DriverEditor core={core} heat={h} update={update} />}
-                </li>;
-            })}
-        </ol>}
-
-        {lastRes && !heat && <div className="row-actions"><span className="meta">תוצאה אחרונה: {L.resultTitle(lastRes)} · {timeOf(lastRes.at)}</span><Btn small onClick={() => openScreen('last')}>הצג על מסך</Btn></div>}
-    </Group>;
+            <p className="meta">בלי חיבור לשעון ההקפות (RentiX או הדקודר), הזמנים כאן מדומים. מקצה מתחיל רק בלחיצה על "התחל".</p>
+        </details>
+    </div>;
 }
 
 // ------------------------------------------------------------------ history
@@ -1300,9 +1295,8 @@ export function App() {
     const goHeats = () => setTab('heats');
 
     return <FileCard lang="he">
-        <div className="dk">
+        <div className={`dk${tab === 'live' ? ' dk-wide' : ''}`}>
             <div className="brandbar"><Logo /><span className={`brand-tag sync-tag ${syncSt}`} title={SYNC_TEXT[syncSt]}>{SYNC_SHORT[syncSt]}</span>{sending && <span className="brand-tag onair-tag">● משדר לאתר</span>}{rx.up && <span className={`brand-tag rx-tag${rx.connected ? '' : ' bad'}`} title={rx.error}>{rx.connected ? (extNow ? `● ${R.sourceName(rx.source)} · ${extNow.run || 'מקצה'}` : `● ${R.sourceName(rx.source)} מחובר`) : '⚠ אין חיבור ל-RentiX או לדקודר'}</span>}{core.live && <button type="button" className="onair" onClick={() => setTab('live')}>● מקצה {L.runningHeat(core)?.num} על המסלול</button>}</div>
-            <Header title="מקצים ותור" fact="גרסת דמו · נתוני דמה" intro="קופה, שיבוץ מקצים, תור פשוט, קריאה למסלול וזמנים מדומים. אפשר לשדר את לוח הזמנים לאתר ציבורי (הגדרות). אין חיבור לשעון של העסק." />
             <nav className="tabs" aria-label="מסכים">
                 {TABS.map(t => <button key={t.id} type="button" className={tab === t.id ? 'on' : ''} aria-current={tab === t.id ? 'page' : undefined} onClick={() => setTab(t.id)}>{t.label}{t.id === 'live' && core.live ? <i className="live-dot" aria-label="מקצה על המסלול">●</i> : counts[t.id] ? <i>{counts[t.id]}</i> : null}</button>)}
             </nav>
