@@ -297,6 +297,7 @@ function TicketDone({ me, onAgain }: { me: Me; onAgain: () => void }) {
         <div className="tj-heat">{heat ? <>מקצה <b>{heat}</b></> : <span>…</span>}</div>
         <p className="join-sub">{line}</p>
         {st?.result && <p className="join-sub">מקום {st.result.pos}/{st.result.of} · הקפה מהירה <bdi>{fmtLap(st.result.best)}</bdi></p>}
+        <a className="tj-board" href={location.pathname}>📺 לצפייה בלוח הזמנים החי</a>
         <button type="button" className="join-link" onClick={onAgain}>רישום נוסף</button>
     </div>;
 }
