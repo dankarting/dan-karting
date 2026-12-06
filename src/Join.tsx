@@ -18,11 +18,13 @@ function JoinLogo() {
     return ok ? <img className="join-logo" src={LOGO_SRC} alt="Dan Karting" onError={() => setOk(false)} /> : <div className="join-word">DAN KARTING</div>;
 }
 
-type Step = 'name' | 'scan' | 'id' | 'who' | 'me' | 'hist';
+type Step = 'name' | 'done' | 'id' | 'who' | 'me' | 'hist';
 
 export function JoinPage() {
     const [me, setMe] = useState<Me | null>(() => readMe());
-    const [step, setStep] = useState<Step>(() => (readMe() ? 'me' : 'name'));
+    const idMode = new URLSearchParams(location.search).has('id'); // old ID-number check-in and history: ?join&id
+    const [step, setStep] = useState<Step>(() => { const m = readMe(); return m ? (m.ticket ? 'done' as Step : idMode ? 'me' : 'name') : idMode ? 'id' : 'name'; });
+    const [code, setCode] = useState('');
     const [tname, setTname] = useState('');
     const [tz, setTz] = useState('');
     const [saved, setSaved] = useState<string[]>([]);
@@ -36,7 +38,7 @@ export function JoinPage() {
     const idRef = useRef<HTMLInputElement>(null);
     useEffect(() => { idRef.current?.focus(); }, []);
 
-    const reset = () => { setStep('name'); setTname(''); setTz(''); setSaved([]); setPick([]); setFresh(['']); setMinutes(10); setErr(''); setSent([]); setHist(null); };
+    const reset = () => { setStep(idMode ? 'id' : 'name'); setTname(''); setCode(''); setTz(''); setSaved([]); setPick([]); setFresh(['']); setMinutes(10); setErr(''); setSent([]); setHist(null); };
     // Customers' area: best lap and rides by ID number. The number stays in this page's memory only (gone on reload).
     const openHist = async () => {
         if (!Cloud.validTz(tz)) { setErr('מספר תעודת הזהות לא תקין. בדקו את כל 9 הספרות.'); return; }
@@ -68,34 +70,29 @@ export function JoinPage() {
         saveMe(mine); setMe(mine); setSent(coming); setStep('me');
     };
 
-    const sendTicket = async (code: string) => {
+    const sendTicket = async (c: string, n: string) => {
+        if (!n.trim()) { setCode(c); setErr(''); return; } // scanned first: waits for the name
         setBusy(true); setErr('');
-        const r = await Cloud.ticketJoin(code, tname.trim());
+        const r = await Cloud.ticketJoin(c, n.trim());
         setBusy(false);
-        if (typeof r === 'string') { setErr(r); return; }
-        const mine = { cid: -r.id, name: tname.trim(), until: Date.now() + 12 * 3600_000, ticket: true };
-        saveMe(mine); setMe(mine); setSent([tname.trim()]); setStep('me');
+        if (typeof r === 'string') { setErr(r); setCode(''); return; }
+        const mine = { cid: -r.id, name: n.trim(), until: Date.now() + 12 * 3600_000, ticket: true };
+        saveMe(mine); setMe(mine); setStep('done');
     };
 
     return <div className="dk join" dir="rtl">
         <JoinLogo />
-        {step === 'name' && <form className="join-card" onSubmit={e => { e.preventDefault(); if (!tname.trim()) { setErr('כתבו את השם שלכם'); return; } setErr(''); setStep('scan'); }}>
+        {step === 'name' && <form className="join-card tj" onSubmit={e => { e.preventDefault(); if (!tname.trim()) { setErr('כתבו את השם שלכם'); return; } if (code) void sendTicket(code, tname); else setErr('סרקו את הכרטיס מהקופה'); }}>
             <h1>הרשמה למקצה 🏁</h1>
-            <p className="join-sub">כתבו את השם שיופיע בלוח הזמנים, ואז סרקו את הכרטיס שקיבלתם בקופה.</p>
-            <input className="inp join-name" value={tname} maxLength={24} placeholder="השם שלכם" aria-label="השם שלכם" autoFocus
+            <input className="inp join-name" value={tname} maxLength={24} placeholder="השם שלכם" aria-label="השם שלכם"
                 onChange={e => { setErr(''); setTname(e.target.value); }} />
+            {code ? <div className="tj-ok">✓ הכרטיס נסרק</div> : busy ? null : <TicketScanner onCode={c => void sendTicket(c, tname)} />}
             {err && <p className="err" role="alert">{err}</p>}
-            <button type="submit" className="kb primary join-go">המשך לסריקת הכרטיס 📷</button>
-            <button type="button" className="kb ghost join-go join-hist-btn" onClick={() => { setErr(''); setStep('id'); }}>🏆 הזמנים וההיסטוריה שלי</button>
+            <button type="submit" className="kb primary join-go" disabled={busy || !tname.trim() || !code}>{busy ? 'רושם…' : 'הרשמה'}</button>
         </form>}
 
-        {step === 'scan' && <div className="join-card">
-            <h1>סרקו את הכרטיס</h1>
-            <p className="join-sub">כוונו את המצלמה לברקוד שעל הכרטיס מהקופה.</p>
-            {busy ? <p className="join-sub">רושם אתכם…</p> : <TicketScanner onCode={c => void sendTicket(c)} />}
-            {err && <p className="err" role="alert">{err}</p>}
-            <button type="button" className="kb ghost sm" onClick={() => { setErr(''); setStep('name'); }}>חזרה</button>
-        </div>}
+        {step === 'done' && me && <TicketDone me={me} onAgain={() => { saveMe(null); setMe(null); reset(); }} />}
+
         {step === 'id' && <form className="join-card" onSubmit={next}>
             <h1>הרשמה למקצה</h1>
             <p className="join-sub">הקלידו מספר תעודת זהות. לקוחות חוזרים מזוהים לבד.</p>
@@ -239,6 +236,7 @@ function TicketScanner({ onCode }: { onCode: (code: string) => void }) {
     const [camErr, setCamErr] = useState('');
     const [typed, setTyped] = useState('');
     const done = useRef(false);
+    const cb = useRef(onCode); cb.current = onCode;
     useEffect(() => {
         let stream: MediaStream | null = null; let timer = 0; let stop = false;
         const canvas = document.createElement('canvas'); const ctx = canvas.getContext('2d', { willReadFrequently: true });
@@ -246,7 +244,7 @@ function TicketScanner({ onCode }: { onCode: (code: string) => void }) {
         const BDc = (window as unknown as { BarcodeDetector?: new (o?: object) => BD }).BarcodeDetector;
         let bd: BD | null = null;
         try { if (BDc) bd = new BDc(); } catch { bd = null; }
-        const hit = (code: string) => { if (done.current || !code.trim()) return; done.current = true; if (navigator.vibrate) navigator.vibrate(80); stream?.getTracks().forEach(t => t.stop()); onCode(code.trim()); };
+        const hit = (code: string) => { if (done.current || !code.trim()) return; done.current = true; if (navigator.vibrate) navigator.vibrate(80); stream?.getTracks().forEach(t => t.stop()); cb.current(code.trim()); };
         const tick = async () => {
             if (stop) return;
             const v = video.current;
@@ -281,5 +279,24 @@ function TicketScanner({ onCode }: { onCode: (code: string) => void }) {
             <input className="inp" dir="ltr" inputMode="numeric" placeholder="או הקלידו את מספר הכרטיס" aria-label="מספר הכרטיס" value={typed} onChange={e => setTyped(e.target.value)} />
             <button type="submit" className="kb ghost" disabled={typed.trim().length < 3}>שליחה</button>
         </form>
+    </div>;
+}
+
+/** After a ticket check-in: one big answer, which heat, and where it stands (follows the public board live). */
+function TicketDone({ me, onAgain }: { me: Me; onAgain: () => void }) {
+    const [board, setBoard] = useState<Cloud.BoardPayload | null>(null);
+    useEffect(() => { void Cloud.fetchBoard().then(p => { if (p) setBoard(p); }); return Cloud.subscribeBoard(setBoard); }, []);
+    const st = board ? L.myStatus(board.core, board.hist ?? [], me.cid) : null;
+    const heat = st?.heatNum;
+    const line = !st || st.kind === 'pending' || st.kind === 'waiting' ? 'משבצים אתכם למקצה…'
+        : st.kind === 'queued' ? (st.ahead ? `לפניכם ${st.ahead === 1 ? 'מקצה אחד' : `${st.ahead} מקצים`}` : 'אתם הבאים! תתכוננו')
+        : st.kind === 'called' ? '📣 גשו למסלול עכשיו!' : st.kind === 'racing' ? '🏁 אתם על המסלול' : st.kind === 'done' ? '🏆 סיימתם' : '';
+    return <div className="join-card tj-done">
+        <div className="tj-check">✓</div>
+        <h1>{me.name.split(' ')[0]}, נרשמת!</h1>
+        <div className="tj-heat">{heat ? <>מקצה <b>{heat}</b></> : <span>…</span>}</div>
+        <p className="join-sub">{line}</p>
+        {st?.result && <p className="join-sub">מקום {st.result.pos}/{st.result.of} · הקפה מהירה <bdi>{fmtLap(st.result.best)}</bdi></p>}
+        <button type="button" className="join-link" onClick={onAgain}>רישום נוסף</button>
     </div>;
 }

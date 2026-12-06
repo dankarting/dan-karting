@@ -873,3 +873,8 @@ body { background: #0b0b0c; }
 .tb-reg-n span { background: #1a1f2a; border: 1px solid var(--tb-line); border-radius: 8px; padding: 3px 10px; font-size: 18px; font-weight: 700; }
 @media (min-width: 900px) and (max-width: 1599px) { .tb-reg-n span { font-size: 15px; } }
 .rc2-tag.open { background: rgba(34,197,94,.15); color: #4ade80; }
+.tj { gap: 12px; } .tj h1 { margin-bottom: 4px; }
+.tj-ok { text-align: center; padding: 16px; border-radius: 12px; background: rgba(34,197,94,.12); border: 1px solid rgba(34,197,94,.5); color: #4ade80; font-weight: 800; font-size: 20px; }
+.tj-done { text-align: center; }
+.tj-check { width: 84px; height: 84px; margin: 0 auto 8px; border-radius: 50%; background: #16a34a; color: #fff; display: grid; place-items: center; font-size: 46px; font-weight: 900; }
+.tj-heat { font-size: 26px; font-weight: 700; margin: 6px 0; } .tj-heat b { font-size: 64px; font-weight: 900; color: var(--dk-yellow, #ffd400); display: block; line-height: 1; }
