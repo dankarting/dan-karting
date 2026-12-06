@@ -1208,7 +1208,7 @@ export function App() {
         void pull();
         const off = Cloud.subscribeCheckins(() => void pull());
         const off2 = Cloud.subscribeTicketJoins(() => void pull());
-        const i = setInterval(() => void pull(), 4000);
+        const i = setInterval(() => void pull(), 2500);
         return () => { off(); off2(); clearInterval(i); };
     }, [session]); // eslint-disable-line react-hooks/exhaustive-deps
 

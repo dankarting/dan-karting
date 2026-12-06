@@ -44,15 +44,28 @@ export async function fetchBoard(): Promise<BoardPayload | null> {
     return isPayload(data.data) ? data.data : null;
 }
 
-/** Calls back on every board change. Returns an unsubscribe function. */
+/** Calls back on every board change. Returns an unsubscribe function.
+ *  Live channel first; a light check every 3 s as a safety net, so the screen never needs a refresh
+ *  if the live channel is slow, blocked by the network or drops while the tab sleeps. */
 export function subscribeBoard(cb: (p: BoardPayload) => void, onStatus?: (s: string) => void): () => void {
-    const ch = supabase.channel('live_board_main')
+    let last = 0;
+    const take = (p: BoardPayload) => { if (p.sentAt < last) return; last = p.sentAt; cb(p); };
+    const ch = supabase.channel(`live_board_main_${Math.random().toString(36).slice(2, 8)}`)
         .on('postgres_changes', { event: '*', schema: 'public', table: TABLE, filter: `id=eq.${ROW}` }, msg => {
             const row = msg.new as { data?: unknown } | undefined;
-            if (row && isPayload(row.data)) cb(row.data);
+            if (row && isPayload(row.data)) take(row.data);
         })
         .subscribe(status => onStatus?.(status));
-    return () => { void supabase.removeChannel(ch); };
+    let off = false;
+    const poll = async () => {
+        if (off || (typeof document !== 'undefined' && document.hidden)) return;
+        const p = await fetchBoard();
+        if (!off && p && p.sentAt > last) take(p);
+    };
+    const i = setInterval(() => void poll(), 3000);
+    const onVis = () => { if (!document.hidden) void poll(); };
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVis);
+    return () => { off = true; clearInterval(i); if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVis); void supabase.removeChannel(ch); };
 }
 
 function isPayload(x: unknown): x is BoardPayload {
@@ -112,7 +125,7 @@ export async function saveState<T>(key: string, value: T, rev: number): Promise<
     return data && data.length ? 'ok' : 'conflict';
 }
 export function subscribeState(cb: (key: string, row: StateRow<unknown>) => void, onStatus?: (s: string) => void): () => void {
-    const ch = supabase.channel('staff_state_all')
+    const ch = supabase.channel(`staff_state_all_${Math.random().toString(36).slice(2, 8)}`)
         .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: STATE }, msg => {
             const r = msg.new as { id?: string; data?: unknown; rev?: number } | undefined;
             if (r?.id) cb(r.id, { data: r.data ?? null, rev: Number(r.rev) || 0 });
@@ -184,7 +197,7 @@ export async function checkinClaim(): Promise<CheckinRow[] | null> {
 }
 /** Calls back when a new check-in arrives (staff only). */
 export function subscribeCheckins(cb: () => void): () => void {
-    const ch = supabase.channel('checkins_new')
+    const ch = supabase.channel(`checkins_new_${Math.random().toString(36).slice(2, 8)}`)
         .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'checkins' }, () => cb())
         .subscribe();
     return () => { void supabase.removeChannel(ch); };
@@ -213,7 +226,7 @@ export async function ticketClaim(): Promise<{ id: number; at: string; ticket: s
     return (data ?? []) as { id: number; at: string; ticket: string; name: string }[];
 }
 export function subscribeTicketJoins(cb: () => void): () => void {
-    const ch = supabase.channel('ticket_joins_new')
+    const ch = supabase.channel(`ticket_joins_new_${Math.random().toString(36).slice(2, 8)}`)
         .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'ticket_joins' }, () => cb())
         .subscribe();
     return () => { void supabase.removeChannel(ch); };
