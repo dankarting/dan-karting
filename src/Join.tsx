@@ -273,9 +273,13 @@ export function printJoinSign() {
 }
 
 /** Phone camera QR reader for the ticket. Uses the browser's own detector when it has one, otherwise jsQR. Typing the number works too. */
+/** Only the cashier's voucher code counts, e.g. "218331-10-1" (number-number-number). */
+export const isTicketCode = (raw: string) => /^\d{3,10}-\d{1,4}-\d{1,4}$/.test(raw.trim());
+const NOT_TICKET = 'זה לא הקוד של כרטיס מהקופה. סרקו את הקוד שעל השובר.';
 function TicketScanner({ onCode }: { onCode: (code: string) => void }) {
     const video = useRef<HTMLVideoElement>(null);
     const [camErr, setCamErr] = useState('');
+    const [warn, setWarn] = useState('');
     const [typed, setTyped] = useState('');
     const done = useRef(false);
     const cb = useRef(onCode); cb.current = onCode;
@@ -286,7 +290,7 @@ function TicketScanner({ onCode }: { onCode: (code: string) => void }) {
         const BDc = (window as unknown as { BarcodeDetector?: new (o?: object) => BD }).BarcodeDetector;
         let bd: BD | null = null;
         try { if (BDc) bd = new BDc(); } catch { bd = null; }
-        const hit = (code: string) => { if (done.current || !code.trim()) return; done.current = true; if (navigator.vibrate) navigator.vibrate(80); stream?.getTracks().forEach(t => t.stop()); cb.current(code.trim()); };
+        const hit = (code: string) => { if (done.current || !code.trim()) return; if (!isTicketCode(code)) { setWarn(NOT_TICKET); return; } done.current = true; if (navigator.vibrate) navigator.vibrate(80); stream?.getTracks().forEach(t => t.stop()); cb.current(code.trim()); };
         const tick = async () => {
             if (stop) return;
             const v = video.current;
@@ -317,8 +321,9 @@ function TicketScanner({ onCode }: { onCode: (code: string) => void }) {
     return <div className="scan">
         {!camErr && <div className="scan-view"><video ref={video} playsInline muted /><i className="scan-frame" aria-hidden="true" /></div>}
         {camErr && <p className="err" role="alert">{camErr}</p>}
-        <form className="scan-type" onSubmit={e => { e.preventDefault(); if (typed.trim().length >= 3) onCode(typed.trim()); }}>
-            <input className="inp" dir="ltr" inputMode="numeric" placeholder="או הקלידו את מספר הכרטיס" aria-label="מספר הכרטיס" value={typed} onChange={e => setTyped(e.target.value)} />
+        {warn && <p className="err" role="alert">{warn}</p>}
+        <form className="scan-type" onSubmit={e => { e.preventDefault(); if (!isTicketCode(typed)) { setWarn(NOT_TICKET); return; } onCode(typed.trim()); }}>
+            <input className="inp" dir="ltr" inputMode="tel" placeholder="או הקלידו: 218331-10-1" aria-label="מספר הכרטיס" value={typed} onChange={e => { setWarn(''); setTyped(e.target.value); }} />
             <button type="submit" className="kb ghost" disabled={typed.trim().length < 3}>שליחה</button>
         </form>
     </div>;

@@ -81,7 +81,7 @@ returns bigint language plpgsql volatile security definer set search_path = publ
 declare m members := member_of_key(p_key); t text := left(btrim(coalesce(p_ticket, '')), 120); nid bigint;
 begin
   if m.id is null then raise exception 'no member'; end if;
-  if length(t) < 3 then raise exception 'bad ticket'; end if;
+  if t !~ '^[0-9]{3,10}-[0-9]{1,4}-[0-9]{1,4}$' then raise exception 'bad ticket'; end if;
   if (select count(*) from ticket_joins where at > now() - interval '1 minute') >= 40 then raise exception 'busy'; end if;
   begin
     insert into ticket_joins (ticket, name, id_hash) values (t, left(m.first_name || ' ' || m.last_name, 30), m.id_hash) returning id into nid;
@@ -91,11 +91,28 @@ begin
   return nid;
 end $$;
 
+-- Only the cashier's voucher code counts ("218331-10-1"): the name-only ticket check-in gets the same rule.
+create or replace function public.ticket_join(p_ticket text, p_name text)
+returns bigint language plpgsql volatile security definer set search_path = public as $$
+declare t text := left(btrim(coalesce(p_ticket, '')), 120); n text := left(btrim(coalesce(p_name, '')), 30); nid bigint;
+begin
+  if t !~ '^[0-9]{3,10}-[0-9]{1,4}-[0-9]{1,4}$' then raise exception 'bad ticket'; end if;
+  if length(n) < 1 then raise exception 'bad name'; end if;
+  if (select count(*) from ticket_joins where at > now() - interval '1 minute') >= 40 then raise exception 'busy'; end if;
+  begin
+    insert into ticket_joins (ticket, name) values (t, n) returning id into nid;
+  exception when unique_violation then raise exception 'used';
+  end;
+  return nid;
+end $$;
+
 revoke all on function public.member_register(text, text, text) from public;
 revoke all on function public.member_me(text) from public;
 revoke all on function public.member_ticket(text, text) from public;
 grant execute on function public.member_register(text, text, text) to anon, authenticated;
 grant execute on function public.member_me(text) to anon, authenticated;
 grant execute on function public.member_ticket(text, text) to anon, authenticated;
+
+grant select on public.members to authenticated;
 
 select 'members ready' as result;
