@@ -539,7 +539,7 @@ function WallDisplay(p: { title: string; sub: string; totalLaps: number; clock?:
     }, [bestKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const flag = p.state === 'done' ? ['chk', 'דגל משובץ · הסתיים'] : p.paused ? ['red', 'דגל אדום · עצירה'] : p.lastLap ? ['white', 'הקפה אחרונה'] : p.state === 'live' ? ['green', 'דגל ירוק · במסלול'] : ['wait', 'ממתינים'];
-    const showSide = day.length > 0 || !!bestRow || !!p.footer;
+    const showSide = true;
     return <div className={`wall tboard tb2${p.lastLap ? ' lastlap' : ''}`} role="dialog" aria-label="לוח זמנים">
         <header className="tb-head">
             <Logo big />
@@ -558,6 +558,7 @@ function WallDisplay(p: { title: string; sub: string; totalLaps: number; clock?:
             <TimingTable rows={p.rows} dense={dense} live={p.state === 'live'} totalLaps={p.totalLaps} />
             {showSide && <aside className="tb-side">
                 {bestRow && <div className="tb-card tb-rec"><div className="tb-ct"><span>⚡ הקפה מהירה במקצה</span></div><bdi className="tb-big">{L.fmt(bestRow.best)}</bdi><div className="tb-who">{bestRow.label} · קארט {bestRow.kart}</div></div>}
+                <div className="tb-card tb-qr"><JoinQr size={120} url={`${location.origin}${location.pathname}`} label="QR ללוח הזמנים" /><p>הזמנים בטלפון<small>סרקו עם המצלמה ותראו את הלוח החי</small></p></div>
                 {day.length > 0 && <div className="tb-card"><div className="tb-ct"><span>🏆 הכי מהירים היום</span><span>{day.length} נהגים</span></div>
                     <ol className="tb-day">{day.slice(0, 5).map((d, i) => <li key={d.label} className={d.live ? 'live' : ''}><span className="n">{i + 1}</span><span className="who">{d.label}{d.live && p.state === 'live' ? <i> ● במסלול</i> : null}</span><bdi>{L.fmt(d.best)}</bdi></li>)}</ol>
                 </div>}

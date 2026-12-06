@@ -183,12 +183,12 @@ function MyHistory({ h, onBack, onOut }: { h: Cloud.MyRides; onBack: () => void;
 export const joinUrl = () => `${location.origin}${location.pathname}?join`;
 
 /** QR code as an SVG for the counter sign. */
-export function JoinQr({ size = 220 }: { size?: number }) {
-    const q = qrcode(0, 'M'); q.addData(joinUrl()); q.make();
+export function JoinQr({ size = 220, url, label = 'QR להרשמה' }: { size?: number; url?: string; label?: string }) {
+    const q = qrcode(0, 'M'); q.addData(url ?? joinUrl()); q.make();
     const n = q.getModuleCount(); const cell = 1; const pad = 2; const dim = n + pad * 2;
     const path: string[] = [];
     for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) path.push(`M${c + pad} ${r + pad}h${cell}v${cell}h-${cell}z`);
-    return <svg className="join-qr" width={size} height={size} viewBox={`0 0 ${dim} ${dim}`} role="img" aria-label="QR להרשמה" shapeRendering="crispEdges">
+    return <svg className="join-qr" width={size} height={size} viewBox={`0 0 ${dim} ${dim}`} role="img" aria-label={label} shapeRendering="crispEdges">
         <rect width={dim} height={dim} fill="#fff" /><path d={path.join('')} fill="#000" />
     </svg>;
 }
