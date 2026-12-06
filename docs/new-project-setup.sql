@@ -529,6 +529,10 @@ grant select on public.live_board, public.heat_history to anon;
 grant select, insert, update, delete on all tables in schema public to authenticated;
 grant usage, select on all sequences in schema public to authenticated;
 
+-- New check-in numbers must not repeat numbers the staff computers still remember from an older server
+-- (the cashier skips a check-in whose number it already knows).
+select setval('public.checkins_id_seq', greatest(100000, (select coalesce(max(id),0) from public.checkins)), true);
+
 -- ===================== final: staff list + check =====================
 insert into public.staff_users (user_id, email) select id, email from auth.users on conflict (user_id) do nothing;
 -- 5) Check table: every row should say OK.
