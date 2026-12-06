@@ -3,7 +3,6 @@
 // The ID number itself is never stored: the database keeps only a salted fingerprint of it (see docs/checkin-id.sql).
 import React, { useEffect, useRef, useState } from 'react';
 import qrcode from 'qrcode-generator';
-import jsQR from 'jsqr';
 import * as Cloud from './cloud';
 import * as L from './logic';
 
@@ -257,6 +256,7 @@ function TicketScanner({ onCode }: { onCode: (code: string) => void }) {
                     else if (ctx) {
                         const w = Math.min(640, v.videoWidth), h = Math.round(v.videoHeight * w / v.videoWidth);
                         canvas.width = w; canvas.height = h; ctx.drawImage(v, 0, 0, w, h);
+                        const jsQR = (await import('jsqr')).default; // loaded only on phones without a built-in detector
                         const r = jsQR(ctx.getImageData(0, 0, w, h).data, w, h);
                         if (r?.data) { hit(r.data); return; }
                     }
