@@ -31,7 +31,9 @@ export type Submission = { id: string; groupName: string; names: string[]; creat
     /** Check-in from the customer's phone (?join): last digits of the phone or ID number, and the cloud check-in id (stops a check-in being added twice). */
     phone?: string; idTail?: string; checkinId?: number;
     /** Salted fingerprint of the customer's ID number (never the number): their rides are filed under it. Staff only, never published. */
-    idHash?: string };
+    idHash?: string;
+    /** Personal number read from the QR on the customer's ticket (ticket self check-in). One heat per ticket. */
+    ticketCode?: string };
 
 export type Entry = { groupId: string; count: number };
 export type HeatStatus = 'draft' | 'approved' | 'done';
@@ -1097,3 +1099,43 @@ export const cancelSubmission = (core: Core, subId: string): Core => ({
     ...core,
     submissions: (core.submissions ?? []).map(x => (x.id === subId && x.status === 'pending' ? { ...x, status: 'cancelled' as const } : x)),
 });
+
+// ------------------------------------------- ticket self check-in (owner 2026-12-06)
+// The customer scans the venue QR, types a name and scans the QR on the ticket the cashier printed.
+// They go straight into the heat that is open for registration: the first heat in the queue with a free place.
+// When that heat goes on track it leaves the queue, so registration moves to the next heat by itself.
+// A full open heat (capacity) opens the next one; with none, a new heat is created and approved.
+
+/** The heat taking registrations now: first queued heat that has room (the heat on track is never in the queue). */
+export function openHeatOf(core: Core): Heat | undefined {
+    return queueOf(core).find(h => heatCount(h) < core.settings.capacity);
+}
+
+export type TicketJoin = { id: number; at: string; ticket: string; name: string };
+
+/** Ticket check-ins from phones -> each person into the open heat. A ticket already used is skipped. */
+export function addTicketJoins(core: Core, rows: TicketJoin[]): Core {
+    let c = core;
+    for (const r of rows) {
+        const code = r.ticket.trim();
+        const name = r.name.trim() || 'נהג';
+        if (!code || (c.submissions ?? []).some(x => x.ticketCode === code || x.checkinId === -r.id)) continue;
+        const at = Date.parse(r.at) || Date.now();
+        const f = submitForm(c, name, [name], at);
+        if (!f.id) continue;
+        c = { ...f.core, submissions: (f.core.submissions ?? []).map(x => (x.id === f.id ? { ...x, ticketCode: code, checkinId: -r.id } : x)) };
+        c = markPaid(c, f.id, at, { keepTogether: true });
+        const gid = (c.submissions ?? []).find(x => x.id === f.id)?.groupId;
+        if (!gid) continue;
+        let h = openHeatOf(c);
+        if (!h) {
+            c = createHeat(c);
+            const nh = c.heats[c.heats.length - 1];
+            c = addToHeat(c, gid, nh.id);
+            c = approveHeat(c, nh.id);
+            continue;
+        }
+        c = addToHeat(c, gid, h.id);
+    }
+    return c;
+}

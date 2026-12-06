@@ -3,12 +3,13 @@
 // The ID number itself is never stored: the database keeps only a salted fingerprint of it (see docs/checkin-id.sql).
 import React, { useEffect, useRef, useState } from 'react';
 import qrcode from 'qrcode-generator';
+import jsQR from 'jsqr';
 import * as Cloud from './cloud';
 import * as L from './logic';
 
 // The customer's own check-in on this phone, kept for the day: reopening ?join shows the personal area.
 const ME_KEY = 'dankart.join.me.v1';
-type Me = { cid: number; name: string; until: number };
+type Me = { cid: number; name: string; until: number; ticket?: boolean };
 function readMe(): Me | null { try { const m = JSON.parse(localStorage.getItem(ME_KEY) || 'null') as Me | null; return m && m.until > Date.now() ? m : null; } catch { return null; } }
 function saveMe(m: Me | null) { try { if (m) localStorage.setItem(ME_KEY, JSON.stringify(m)); else localStorage.removeItem(ME_KEY); } catch { /* memory only */ } }
 
@@ -18,11 +19,12 @@ function JoinLogo() {
     return ok ? <img className="join-logo" src={LOGO_SRC} alt="Dan Karting" onError={() => setOk(false)} /> : <div className="join-word">DAN KARTING</div>;
 }
 
-type Step = 'id' | 'who' | 'me' | 'hist';
+type Step = 'name' | 'scan' | 'id' | 'who' | 'me' | 'hist';
 
 export function JoinPage() {
     const [me, setMe] = useState<Me | null>(() => readMe());
-    const [step, setStep] = useState<Step>(() => (readMe() ? 'me' : 'id'));
+    const [step, setStep] = useState<Step>(() => (readMe() ? 'me' : 'name'));
+    const [tname, setTname] = useState('');
     const [tz, setTz] = useState('');
     const [saved, setSaved] = useState<string[]>([]);
     const [pick, setPick] = useState<boolean[]>([]);
@@ -35,7 +37,7 @@ export function JoinPage() {
     const idRef = useRef<HTMLInputElement>(null);
     useEffect(() => { idRef.current?.focus(); }, []);
 
-    const reset = () => { setStep('id'); setTz(''); setSaved([]); setPick([]); setFresh(['']); setMinutes(10); setErr(''); setSent([]); setHist(null); };
+    const reset = () => { setStep('name'); setTname(''); setTz(''); setSaved([]); setPick([]); setFresh(['']); setMinutes(10); setErr(''); setSent([]); setHist(null); };
     // Customers' area: best lap and rides by ID number. The number stays in this page's memory only (gone on reload).
     const openHist = async () => {
         if (!Cloud.validTz(tz)) { setErr('מספר תעודת הזהות לא תקין. בדקו את כל 9 הספרות.'); return; }
@@ -67,8 +69,34 @@ export function JoinPage() {
         saveMe(mine); setMe(mine); setSent(coming); setStep('me');
     };
 
+    const sendTicket = async (code: string) => {
+        setBusy(true); setErr('');
+        const r = await Cloud.ticketJoin(code, tname.trim());
+        setBusy(false);
+        if (typeof r === 'string') { setErr(r); return; }
+        const mine = { cid: -r.id, name: tname.trim(), until: Date.now() + 12 * 3600_000, ticket: true };
+        saveMe(mine); setMe(mine); setSent([tname.trim()]); setStep('me');
+    };
+
     return <div className="dk join" dir="rtl">
         <JoinLogo />
+        {step === 'name' && <form className="join-card" onSubmit={e => { e.preventDefault(); if (!tname.trim()) { setErr('כתבו את השם שלכם'); return; } setErr(''); setStep('scan'); }}>
+            <h1>הרשמה למקצה 🏁</h1>
+            <p className="join-sub">כתבו את השם שיופיע בלוח הזמנים, ואז סרקו את הכרטיס שקיבלתם בקופה.</p>
+            <input className="inp join-name" value={tname} maxLength={24} placeholder="השם שלכם" aria-label="השם שלכם" autoFocus
+                onChange={e => { setErr(''); setTname(e.target.value); }} />
+            {err && <p className="err" role="alert">{err}</p>}
+            <button type="submit" className="kb primary join-go">המשך לסריקת הכרטיס 📷</button>
+            <button type="button" className="kb ghost join-go join-hist-btn" onClick={() => { setErr(''); setStep('id'); }}>🏆 הזמנים וההיסטוריה שלי</button>
+        </form>}
+
+        {step === 'scan' && <div className="join-card">
+            <h1>סרקו את הכרטיס</h1>
+            <p className="join-sub">כוונו את המצלמה לברקוד שעל הכרטיס מהקופה.</p>
+            {busy ? <p className="join-sub">רושם אתכם…</p> : <TicketScanner onCode={c => void sendTicket(c)} />}
+            {err && <p className="err" role="alert">{err}</p>}
+            <button type="button" className="kb ghost sm" onClick={() => { setErr(''); setStep('name'); }}>חזרה</button>
+        </div>}
         {step === 'id' && <form className="join-card" onSubmit={next}>
             <h1>הרשמה למקצה</h1>
             <p className="join-sub">הקלידו מספר תעודת זהות. לקוחות חוזרים מזוהים לבד.</p>
@@ -125,9 +153,10 @@ function MyArea({ me, fresh, onLeave, onHist }: { me: Me; fresh: boolean; onLeav
         racing: { icon: '🏁', title: 'אתם על המסלול!', sub: 'הזמנים מופיעים בלוח החי.', tone: 'call' },
         done: { icon: '🏆', title: 'סיימתם!', sub: 'התוצאות שלכם:', tone: 'ok' },
     };
+    if (me.ticket) view.pending = { icon: '✓', title: 'נרשמתם!', sub: 'משבצים אתכם למקצה הפתוח. מספר המקצה יופיע כאן עוד רגע.', tone: 'ok' };
     const v = st ? view[st.kind] : null;
     return <>
-        {fresh && <div className="join-toast">✓ נרשמתם! גשו לקופה לתשלום.</div>}
+        {fresh && <div className="join-toast">{me.ticket ? '✓ נרשמתם למקצה!' : '✓ נרשמתם! גשו לקופה לתשלום.'}</div>}
         <div className="join-card">
             <h1>האזור שלי</h1>
             <p className="join-names">{me.name}</p>
@@ -203,4 +232,54 @@ export function printJoinSign() {
 <body><h1>נרשמים כאן 🏁</h1><p>סרקו עם המצלמה, הקלידו טלפון, וגשו לקופה</p><div class="qr">${q.createImgTag(10, 20)}</div><p class="u">${esc(joinUrl())}</p>
 <script>setTimeout(function(){window.print()},400)</script></body></html>`);
     w.document.close();
+}
+
+/** Phone camera QR reader for the ticket. Uses the browser's own detector when it has one, otherwise jsQR. Typing the number works too. */
+function TicketScanner({ onCode }: { onCode: (code: string) => void }) {
+    const video = useRef<HTMLVideoElement>(null);
+    const [camErr, setCamErr] = useState('');
+    const [typed, setTyped] = useState('');
+    const done = useRef(false);
+    useEffect(() => {
+        let stream: MediaStream | null = null; let timer = 0; let stop = false;
+        const canvas = document.createElement('canvas'); const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        type BD = { detect: (s: CanvasImageSource) => Promise<{ rawValue: string }[]> };
+        const BDc = (window as unknown as { BarcodeDetector?: new (o?: object) => BD }).BarcodeDetector;
+        let bd: BD | null = null;
+        try { if (BDc) bd = new BDc(); } catch { bd = null; }
+        const hit = (code: string) => { if (done.current || !code.trim()) return; done.current = true; if (navigator.vibrate) navigator.vibrate(80); stream?.getTracks().forEach(t => t.stop()); onCode(code.trim()); };
+        const tick = async () => {
+            if (stop) return;
+            const v = video.current;
+            if (v && v.readyState >= 2 && v.videoWidth) {
+                try {
+                    if (bd) { const r = await bd.detect(v); if (r[0]?.rawValue) { hit(r[0].rawValue); return; } }
+                    else if (ctx) {
+                        const w = Math.min(640, v.videoWidth), h = Math.round(v.videoHeight * w / v.videoWidth);
+                        canvas.width = w; canvas.height = h; ctx.drawImage(v, 0, 0, w, h);
+                        const r = jsQR(ctx.getImageData(0, 0, w, h).data, w, h);
+                        if (r?.data) { hit(r.data); return; }
+                    }
+                } catch { /* keep trying */ }
+            }
+            timer = window.setTimeout(() => void tick(), 200);
+        };
+        (async () => {
+            try {
+                stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+                if (stop) { stream.getTracks().forEach(t => t.stop()); return; }
+                if (video.current) { video.current.srcObject = stream; await video.current.play().catch(() => undefined); }
+                void tick();
+            } catch { setCamErr('אין גישה למצלמה. אשרו גישה למצלמה בדפדפן, או הקלידו את המספר שעל הכרטיס.'); }
+        })();
+        return () => { stop = true; clearTimeout(timer); stream?.getTracks().forEach(t => t.stop()); };
+    }, []); // eslint-disable-line react-hooks/exhaustive-deps
+    return <div className="scan">
+        {!camErr && <div className="scan-view"><video ref={video} playsInline muted /><i className="scan-frame" aria-hidden="true" /></div>}
+        {camErr && <p className="err" role="alert">{camErr}</p>}
+        <form className="scan-type" onSubmit={e => { e.preventDefault(); if (typed.trim().length >= 3) onCode(typed.trim()); }}>
+            <input className="inp" dir="ltr" inputMode="numeric" placeholder="או הקלידו את מספר הכרטיס" aria-label="מספר הכרטיס" value={typed} onChange={e => setTyped(e.target.value)} />
+            <button type="submit" className="kb ghost" disabled={typed.trim().length < 3}>שליחה</button>
+        </form>
+    </div>;
 }

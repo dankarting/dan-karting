@@ -668,5 +668,22 @@ test('RentiX-style sections: finished track run -> real history result; kart inf
     assert.equal(L.resultTitle({ ...res, title: undefined }), 'מקצה 12');
 });
 
+test('ticket self check-in: fills the open heat, one heat per ticket, registration moves on when the heat starts', () => {
+    let c = L.initialCore();
+    const at = new Date(1_000_000).toISOString();
+    const rows = Array.from({ length: 12 }, (_, i) => ({ id: i + 1, at, ticket: `T${i}`, name: `נהג ${i + 1}` }));
+    c = L.addTicketJoins(c, [...rows, { id: 99, at, ticket: 'T0', name: 'שוב' }]);
+    const q = L.queueOf(c);
+    assert.equal(q.length, 2);
+    assert.equal(L.heatCount(q[0]), c.settings.capacity);
+    assert.equal(L.heatCount(q[1]), 12 - c.settings.capacity, 'the used ticket T0 is not added again');
+    assert.equal(L.openHeatOf(c)?.id, q[1].id);
+    c = L.startHeat(c, q[0].id, 2_000_000, 1);
+    assert.equal(L.openHeatOf(c)?.id, q[1].id, 'heat on track takes no registrations');
+    c = L.addTicketJoins(c, [{ id: 100, at, ticket: 'NEW', name: 'דני' }]);
+    assert.equal(L.heatCount(L.queueOf(c)[0]), 3);
+    assert.equal(L.myStatus(c, [], -100).kind, 'queued');
+});
+
 console.log(`\n${passed} passed, ${failed.length} failed`);
 if (failed.length) process.exit(1);

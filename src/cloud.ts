@@ -189,3 +189,32 @@ export function subscribeCheckins(cb: () => void): () => void {
         .subscribe();
     return () => { void supabase.removeChannel(ch); };
 }
+
+// ---------------------------------------------------------------- ticket self check-in (?join, docs/ticket-join.sql)
+const TICKET_ERR: Record<string, string> = {
+    'bad ticket': 'לא הצלחנו לקרוא את מספר הכרטיס. נסו לסרוק שוב.',
+    'bad name': 'כתבו את השם שלכם.',
+    used: 'הכרטיס הזה כבר נרשם למקצה. כל כרטיס נכנס למקצה אחד.',
+    busy: 'הרבה נרשמים עכשיו. נסו שוב בעוד רגע.',
+};
+/** Customer: register a ticket for the open heat. Returns the check-in id, or an error in Hebrew. */
+export async function ticketJoin(ticket: string, name: string): Promise<{ id: number } | string> {
+    const { data, error } = await supabase.rpc('ticket_join', { p_ticket: ticket, p_name: name });
+    if (error) {
+        const k = Object.keys(TICKET_ERR).find(x => error.message.includes(x));
+        return k ? TICKET_ERR[k] : 'אין חיבור כרגע. נסו שוב או פנו לקופה.';
+    }
+    return { id: Number(data) };
+}
+/** Staff: takes all new ticket check-ins once (null = table not set up yet or offline). */
+export async function ticketClaim(): Promise<{ id: number; at: string; ticket: string; name: string }[] | null> {
+    const { data, error } = await supabase.rpc('ticket_claim');
+    if (error) return null;
+    return (data ?? []) as { id: number; at: string; ticket: string; name: string }[];
+}
+export function subscribeTicketJoins(cb: () => void): () => void {
+    const ch = supabase.channel('ticket_joins_new')
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'ticket_joins' }, () => cb())
+        .subscribe();
+    return () => { void supabase.removeChannel(ch); };
+}
