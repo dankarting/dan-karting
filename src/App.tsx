@@ -463,7 +463,7 @@ function Lights({ state }: { state: 'live' | 'done' | 'wait' }) {
     return <span className={`tb-lights ${state}`} aria-label={state === 'live' ? 'מקצה פעיל' : 'ממתין'}>{[0, 1, 2, 3].map(i => <i key={i} />)}</span>;
 }
 
-function WallDisplay(p: { title: string; sub: string; totalLaps: number; clock?: string; countdown?: string; state: 'live' | 'done' | 'wait'; rows: BoardRow[]; footer?: React.ReactNode; onClose: () => void; real?: boolean; srcName?: string; controls?: React.ReactNode; lastLap?: boolean; day?: DayBest[]; paused?: boolean }) {
+function WallDisplay(p: { title: string; sub: string; totalLaps: number; clock?: string; countdown?: string; state: 'live' | 'done' | 'wait'; rows: BoardRow[]; footer?: React.ReactNode; onClose: () => void; real?: boolean; srcName?: string; controls?: React.ReactNode; lastLap?: boolean; day?: DayBest[]; paused?: boolean; noPodium?: boolean }) {
     useEscape(p.onClose);
     const dense = p.rows.length > 10;
     const listRef = useRef<HTMLOListElement>(null);
@@ -483,7 +483,7 @@ function WallDisplay(p: { title: string; sub: string; totalLaps: number; clock?:
         const t = setTimeout(() => setLastCall(false), 3_500);
         return () => clearTimeout(t);
     }, [p.lastLap]);
-    const podKey = p.state === 'done' && p.rows.length > 0 ? p.title : '';
+    const podKey = p.state === 'done' && p.rows.length > 0 && !p.noPodium ? p.title : '';
     useEffect(() => {
         if (!podKey) { setPodium(false); return; }
         setPodium(true);
@@ -672,7 +672,7 @@ function liveRowsOf(core: L.Core, timing: L.DriverTiming[]): BoardRow[] {
 
 function resultRowsOf(r: L.Result): BoardRow[] {
     const bAll = Math.min(...r.rows.map(x => x.best ?? Infinity));
-    return r.rows.map((x, i) => ({ key: `${x.pos}`, pos: x.pos, kart: x.kart, label: x.label, laps: x.laps.length, best: x.best, last: x.laps.length ? x.laps[x.laps.length - 1] : null, gap: i === 0 ? '' : gapTo(x.total, x.laps.length, r.rows[0].laps), finished: r.simulated ? x.laps.length >= r.laps : true, isBest: x.best != null && x.best === bAll, gained: null, lapTimes: x.laps, total: x.total }));
+    return r.rows.map((x, i) => ({ key: `${x.pos}`, pos: x.pos, kart: x.kart, label: x.label, laps: x.laps.length, best: x.best, last: x.laps.length ? x.laps[x.laps.length - 1] : null, gap: i === 0 ? '' : gapTo(x.total, x.laps.length, r.rows[0].laps), finished: r.simulated ? x.laps.length >= r.laps : true, isBest: x.best != null && x.best === bAll, gained: null, lapTimes: x.laps }));
 }
 
 const mmss = (ms: number) => { const s = Math.ceil(ms / 1000); return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
@@ -741,6 +741,14 @@ export function TrackScreen({ core, now, onClose, ext, ctl, hist }: { core: L.Co
         return <WallDisplay day={dayBestsOf(hist, rows, now)} paused={L.isPaused(core)} title={`מקצה ${sc.heat.num}`} sub={timed ? `${sub} · ${Math.round(core.live!.durationMs! / 60_000)} דק׳` : sub} totalLaps={timed ? 0 : core.settings.laps} state={done ? 'done' : 'live'}
             clock={L.fmt(Math.min(L.raceClock(timing, el), 3_600_000))} countdown={mmss(timed ? left : L.estRemaining(timing, el, core.settings.laps))} rows={rows} onClose={onClose} controls={controls} lastLap={lastLap}
             footer={called ? <><b>נקראים למסלול:</b> מקצה {called.num} ({L.heatCount(called)} נהגים)</> : undefined} />;
+    }
+    // between heats: the last heat's results on the timing board (the call-up screen only while a heat is being called)
+    const last = hist?.[0];
+    if (sc.state !== 'call' && last) {
+        const rows = resultRowsOf(last);
+        const next = sc.heat;
+        return <WallDisplay noPodium title={`מקצה ${last.heatNum} · תוצאות`} sub={`המקצה האחרון · ${timeOf(last.at)}`} totalLaps={0} state="done" rows={rows} onClose={onClose} controls={controls} real={!last.simulated} srcName="המסלול"
+            day={dayBestsOf(hist, [], now)} footer={next ? <><b>הבא בתור:</b> מקצה {next.num} ({L.heatCount(next)} נהגים)</> : undefined} />;
     }
     return <CallDisplay core={core} state={sc.state === 'race' ? 'empty' : sc.state} heat={sc.heat} onClose={onClose} controls={controls} />;
 }
