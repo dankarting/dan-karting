@@ -522,6 +522,13 @@ end $$;
 revoke all on function public.my_rides(text) from public;
 grant execute on function public.my_rides(text) to anon, authenticated;
 
+-- ===================== table access (new Supabase projects no longer grant this by default) =====================
+-- Row level security above still decides WHICH rows each role sees; these only open the doors it guards.
+grant usage on schema public to anon, authenticated;
+grant select on public.live_board, public.heat_history to anon;
+grant select, insert, update, delete on all tables in schema public to authenticated;
+grant usage, select on all sequences in schema public to authenticated;
+
 -- ===================== final: staff list + check =====================
 insert into public.staff_users (user_id, email) select id, email from auth.users on conflict (user_id) do nothing;
 -- 5) Check table: every row should say OK.
