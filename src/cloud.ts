@@ -207,7 +207,7 @@ export function subscribeCheckins(cb: () => void): () => void {
 const TICKET_ERR: Record<string, string> = {
     'bad ticket': 'לא הצלחנו לקרוא את מספר הכרטיס. נסו לסרוק שוב.',
     'bad name': 'כתבו את השם שלכם.',
-    used: 'הכרטיס הזה כבר נרשם למקצה. כל כרטיס נכנס למקצה אחד.',
+    used: 'כרטיס זה כבר מומש',
     busy: 'הרבה נרשמים עכשיו. נסו שוב בעוד רגע.',
 };
 /** Customer: register a ticket for the open heat. Returns the check-in id, or an error in Hebrew. */
@@ -229,7 +229,7 @@ const MEMBER_ERR: Record<string, string> = {
     'busy': 'יש עומס כרגע. נסו שוב בעוד דקה.',
     'no member': 'no member',
     'bad ticket': 'הקוד לא נקרא. נסו לסרוק שוב.',
-    'used': 'הכרטיס הזה כבר נרשם היום',
+    'used': 'כרטיס זה כבר מומש',
 };
 const memberErr = (m: string | undefined) => { const k = Object.keys(MEMBER_ERR).find(x => (m || '').includes(x)); return k ? MEMBER_ERR[k] : 'אין חיבור כרגע. נסו שוב.'; };
 export async function memberRegister(tz: string, first: string, last: string): Promise<Member | string> {

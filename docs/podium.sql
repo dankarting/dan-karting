@@ -57,6 +57,7 @@ declare m members := member_of_key(p_key); t text := left(btrim(coalesce(p_ticke
 begin
   if m.id is null then raise exception 'no member'; end if;
   if t !~ '^[0-9]{3,10}-[0-9]{1,4}-[0-9]{1,4}$' then raise exception 'bad ticket'; end if;
+  if exists (select 1 from ticket_joins where ticket = t) then raise exception 'used'; end if; -- a voucher is used once, ever
   if (select count(*) from ticket_joins where at > now() - interval '1 minute') >= 40 then raise exception 'busy'; end if;
   begin
     insert into ticket_joins (ticket, name, id_hash, best_ms)
@@ -71,4 +72,21 @@ end $$;
 revoke all on function public.member_ticket(text, text) from public;
 grant execute on function public.member_ticket(text, text) to anon, authenticated;
 
-select 'podium ready' as result;
+-- A voucher is used once, ever (owner 2026-12-07): the name-only check-in too.
+create or replace function public.ticket_join(p_ticket text, p_name text)
+returns bigint language plpgsql volatile security definer set search_path = public as $$
+declare t text := left(btrim(coalesce(p_ticket, '')), 120); n text := left(btrim(coalesce(p_name, '')), 30); nid bigint;
+begin
+  if t !~ '^[0-9]{3,10}-[0-9]{1,4}-[0-9]{1,4}$' then raise exception 'bad ticket'; end if;
+  if length(n) < 1 then raise exception 'bad name'; end if;
+  if exists (select 1 from ticket_joins where ticket = t) then raise exception 'used'; end if;
+  if (select count(*) from ticket_joins where at > now() - interval '1 minute') >= 40 then raise exception 'busy'; end if;
+  begin
+    insert into ticket_joins (ticket, name) values (t, n) returning id into nid;
+  exception when unique_violation then raise exception 'used';
+  end;
+  return nid;
+end $$;
+create index if not exists ticket_joins_by_ticket on public.ticket_joins (ticket);
+
+select 'levels ready' as result;
