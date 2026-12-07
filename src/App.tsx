@@ -768,7 +768,7 @@ export function TrackScreen({ core, now, onClose, ext, ctl, hist }: { core: L.Co
     }
     // between heats: the last heat's results on the timing board (the call-up screen only while a heat is being called)
     const last = hist?.[0];
-    if (sc.state !== 'call' && last) {
+    if (sc.state !== 'call' && last && core.hideLastAt !== last.at) {
         const rows = resultRowsOf(last);
         const next = sc.heat;
         return <WallDisplay reg={regOf(core)} noPodium title={`מקצה ${last.heatNum} · תוצאות`} sub={`המקצה האחרון · ${timeOf(last.at)}`} totalLaps={0} state="done" rows={rows} onClose={onClose} controls={controls} real={!last.simulated} srcName="המסלול"
@@ -848,7 +848,8 @@ function Live({ core, update, now, hist, auto, setAuto, openScreen, save, start,
     const rows = ext ? extRowsOf(ext, heat ? L.isEnded(core) : /finish|checker/i.test(ext.flag)) : simRows;
     const qList = L.queueOf(core);
     const calledH = L.calledHeat(core);
-    const lastRes = hist[0];
+    const lastAll = hist[0];
+    const lastRes = lastAll && core.hideLastAt !== lastAll.at ? lastAll : undefined;
     const nextUp = calledH ?? qList[0];
     const shown = rows.length > 0 ? rows : !heat && lastRes ? resultRowsOf(lastRes) : [];
     const boardTitle = ext ? `${ext.run || 'מקצה'} · זמנים מהמסלול` : heat ? `על המסלול · מקצה ${heat.num}` : lastRes ? `תוצאות · ${L.resultTitle(lastRes)}` : 'אין מקצה על המסלול';
@@ -888,6 +889,8 @@ function Live({ core, update, now, hist, auto, setAuto, openScreen, save, start,
                         </li>;
                     })}
                 </ol>}
+                {lastAll && !heat && <button type="button" className="rc2-btn wide" onClick={() => update(c => ({ ...c, hideLastAt: c.hideLastAt === lastAll.at ? undefined : lastAll.at }))}>
+                    {lastRes ? '🙈 הסתר מקצה קודם מהמסכים' : '👁 הצג שוב את המקצה הקודם'}</button>}
                 {lastRes && !heat && <button type="button" className="rc2-btn wide" onClick={() => openScreen('last')}>הצג תוצאה אחרונה על המסך</button>}
             </aside>
         </div>

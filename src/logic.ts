@@ -77,6 +77,8 @@ export const HEAT_MINUTE_OPTIONS = [10, 20];
 export const heatMinutesOf = (core: Core) => Math.min(MAX_HEAT_MINUTES, Math.max(MIN_HEAT_MINUTES, Math.round(core.settings.heatMinutes ?? MIN_HEAT_MINUTES)));
 
 export type Core = {
+    /** Staff hid the last heat's results from the screens (the result's `at`); the next saved heat shows again. */
+    hideLastAt?: number;
     settings: Settings;
     groups: Group[];
     heats: Heat[];
