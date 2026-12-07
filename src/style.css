@@ -916,3 +916,7 @@ body { background: #0b0b0c; }
 .lvl-ladder li.on { opacity: 1; background: rgba(225,6,0,.18); outline: 2px solid #e10600; }
 .lvl-ladder span { font-size: 20px; } .lvl-ladder b { font-size: 14px; } .lvl-ladder small { font-size: 11px; color: #9aa3b2; }
 .lvl-next { margin: 6px 0 0; text-align: center; font-weight: 700; color: #ffd400; }
+.tj-kart { margin: 6px auto 10px; padding: 12px 16px; border-radius: 14px; background: rgba(255,212,0,.12); border: 1px solid #ffd400; font-weight: 800; font-size: 20px; text-align: center; }
+.tj-kart b { font-size: 34px; color: #ffd400; }
+.tj-now em { font-style: normal; font-weight: 800; font-size: 18px; color: #ffd400; }
+.t2-lvl { font-style: normal; margin-inline-end: 6px; }

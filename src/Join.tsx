@@ -345,6 +345,7 @@ function TicketDone({ me, onAgain, again = 'רישום נוסף' }: { me: Me; on
         <div className="tj-check">✓</div>
         <h1>{me.name.split(' ')[0]}, נרשמת!</h1>
         <div className="tj-heat">{heat ? <>מקצה <b>{heat}</b></> : <span>…</span>}</div>
+        {st?.kart && (st.kind === 'queued' || st.kind === 'called') ? <div className="tj-kart">🏎️ לך לקארט מספר <b>{st.kart}</b></div> : null}
         <p className="join-sub">{line}</p>
         {st?.result && <p className="join-sub">מקום {st.result.pos}/{st.result.of} · הקפה מהירה <bdi>{fmtLap(st.result.best)}</bdi></p>}
         <a className="tj-board" href={location.pathname}>📺 לצפייה בלוח הזמנים החי</a>
@@ -422,5 +423,5 @@ function MemberNow({ me }: { me: Me }) {
     const line = st.kind === 'pending' || st.kind === 'waiting' ? 'משבצים אתכם למקצה…'
         : st.kind === 'queued' ? (st.ahead ? `לפניכם ${st.ahead === 1 ? 'מקצה אחד' : `${st.ahead} מקצים`}` : 'אתם הבאים! תתכוננו')
         : st.kind === 'called' ? '📣 גשו למסלול עכשיו!' : st.kind === 'racing' ? '🏁 אתם על המסלול' : '';
-    return <div className="tj-now">{st.heatNum ? <b>מקצה {st.heatNum}</b> : null}<span>{line}</span></div>;
+    return <div className="tj-now">{st.heatNum ? <b>מקצה {st.heatNum}</b> : null}{st.kart && (st.kind === 'queued' || st.kind === 'called') ? <em>🏎️ לך לקארט מספר {st.kart}</em> : null}<span>{line}</span></div>;
 }

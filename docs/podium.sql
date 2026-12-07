@@ -49,4 +49,26 @@ end $$;
 revoke all on function public.member_podium(text) from public;
 grant execute on function public.member_podium(text) to anon, authenticated;
 
+-- Level next to the name on the board: a member's best lap goes with their ticket check-in.
+alter table public.ticket_joins add column if not exists best_ms int;
+create or replace function public.member_ticket(p_key text, p_ticket text)
+returns bigint language plpgsql volatile security definer set search_path = public as $$
+declare m members := member_of_key(p_key); t text := left(btrim(coalesce(p_ticket, '')), 120); nid bigint;
+begin
+  if m.id is null then raise exception 'no member'; end if;
+  if t !~ '^[0-9]{3,10}-[0-9]{1,4}-[0-9]{1,4}$' then raise exception 'bad ticket'; end if;
+  if (select count(*) from ticket_joins where at > now() - interval '1 minute') >= 40 then raise exception 'busy'; end if;
+  begin
+    insert into ticket_joins (ticket, name, id_hash, best_ms)
+      values (t, left(m.first_name || ' ' || m.last_name, 30), m.id_hash,
+              (select min(best_ms) from rides where id_hash = m.id_hash and best_ms > 0))
+      returning id into nid;
+  exception when unique_violation then raise exception 'used';
+  end;
+  update member_devices set last_used = now() where key_hash = encode(sha256(convert_to(p_key, 'UTF8')), 'hex');
+  return nid;
+end $$;
+revoke all on function public.member_ticket(text, text) from public;
+grant execute on function public.member_ticket(text, text) to anon, authenticated;
+
 select 'podium ready' as result;

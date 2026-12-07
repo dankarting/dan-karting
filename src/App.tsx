@@ -378,6 +378,8 @@ type BoardRow = {
     gap: string; finished: boolean; isBest: boolean; gained: number | null;
     /** Completed lap times in order and race time at the last completed lap, when known (gaps, trend). */
     lapTimes?: number[]; total?: number | null;
+    /** Driver level icon (personal-area members). */
+    lvl?: string;
 };
 
 /** Race time when a driver completed lap n (n >= 1), from the lap list ending at their total. */
@@ -415,7 +417,7 @@ type Reg = { num: number; names: string[]; free: number };
 function regOf(core: L.Core): Reg | undefined {
     const h = L.openHeatOf(core);
     if (!h) return { num: Math.max(core.nextHeatNum, ...core.heats.map(x => x.num + 1)), names: [], free: core.settings.capacity };
-    return { num: h.num, names: L.driversOf(core, h).map(d => d.label), free: core.settings.capacity - L.heatCount(h) };
+    return { num: h.num, names: L.driversOf(core, h).map(d => { const i = L.levelIconOf(core, d.groupId); return i ? `${i} ${d.label}` : d.label; }), free: core.settings.capacity - L.heatCount(h) };
 }
 
 /** Fastest lap per driver today (finished heats of today + the heat on the board), fastest first. */
@@ -490,7 +492,7 @@ function TimingTable({ rows, dense, live, totalLaps = 0 }: { rows: BoardRow[]; d
                     return <li key={r.key} data-k={r.key} className={`t2-row p${r.pos}${r.pos === 1 ? ' lead' : ''}`}>
                         <span className="t2-pos">{r.pos}</span>
                         <span className="t2-kart">{r.kart}</span>
-                        <span className="t2-name"><span>{r.label}</span>{r.gained ? <em dir="ltr" className={r.gained > 0 ? 'up' : 'down'}>{r.gained > 0 ? `▲${r.gained}` : `▼${-r.gained}`}</em> : null}</span>
+                        <span className="t2-name"><span>{r.lvl ? <i className="t2-lvl" aria-hidden="true">{r.lvl}</i> : null}{r.label}</span>{r.gained ? <em dir="ltr" className={r.gained > 0 ? 'up' : 'down'}>{r.gained > 0 ? `▲${r.gained}` : `▼${-r.gained}`}</em> : null}</span>
                         <span className="tb-trend" aria-hidden="true">{tail.map((t, j) => <b key={j} className={t === bestAll ? 'ob' : t === r.best ? 'pb' : ''} style={{ height: `${hi > lo ? 30 + 70 * (hi - t) / (hi - lo) : 60}%` }} />)}</span>
                         <span className={`t2-last${lastCls}`}><bdi>{L.fmt(r.last)}</bdi></span>
                         <span className={`t2-best${r.isBest ? ' ob' : ''}`}><bdi>{L.fmt(r.best)}</bdi></span>
@@ -686,7 +688,7 @@ function liveRowsOf(core: L.Core, timing: L.DriverTiming[]): BoardRow[] {
         const d = drivers.find(x => x.key === t.key)!;
         const gap = i === 0 || !leader ? '' : gapTo(t.total, t.laps.length, leader.laps);
         const grid = drivers.findIndex(x => x.key === t.key) + 1;
-        return { key: t.key, pos: i + 1, kart: d.kart, label: d.label, laps: t.laps.length, best: t.best, last: t.last, gap, finished: t.finished, isBest: t.best != null && t.best === bestAll, gained: t.laps.length ? grid - (i + 1) : null, lapTimes: t.laps, total: t.at ?? t.total };
+        return { key: t.key, pos: i + 1, kart: d.kart, label: d.label, laps: t.laps.length, best: t.best, last: t.last, gap, finished: t.finished, isBest: t.best != null && t.best === bestAll, gained: t.laps.length ? grid - (i + 1) : null, lapTimes: t.laps, total: t.at ?? t.total, lvl: L.levelIconOf(core, d.groupId) };
     });
 }
 

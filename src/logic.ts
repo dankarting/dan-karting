@@ -33,7 +33,9 @@ export type Submission = { id: string; groupName: string; names: string[]; creat
     /** Salted fingerprint of the customer's ID number (never the number): their rides are filed under it. Staff only, never published. */
     idHash?: string;
     /** Personal number read from the QR on the customer's ticket (ticket self check-in). One heat per ticket. */
-    ticketCode?: string };
+    ticketCode?: string;
+    /** Best lap of a personal-area member when they joined (shows their level next to the name). */
+    bestMs?: number };
 
 export type Entry = { groupId: string; count: number };
 export type HeatStatus = 'draft' | 'approved' | 'done';
@@ -1113,7 +1115,18 @@ export function openHeatOf(core: Core): Heat | undefined {
     return queueOf(core).find(h => heatCount(h) < core.settings.capacity);
 }
 
-export type TicketJoin = { id: number; at: string; ticket: string; name: string; id_hash?: string | null };
+export type TicketJoin = { id: number; at: string; ticket: string; name: string; id_hash?: string | null; best_ms?: number | null };
+
+/** Fix the suggested kart for a group's drivers in a heat, so the number shown on the customer's phone stays the same. */
+function lockKart(core: Core, heatId: string | undefined, groupId: string): Core {
+    const h = core.heats.find(x => x.id === heatId);
+    if (!h) return core;
+    const ds = driversOf(core, h).filter(d => d.groupId === groupId && !d.kartSet);
+    if (!ds.length) return core;
+    const drivers = { ...(h.drivers ?? {}) };
+    for (const d of ds) drivers[d.key] = { ...(drivers[d.key] ?? {}), kart: d.kart };
+    return { ...core, heats: core.heats.map(x => (x.id === h.id ? { ...x, drivers } : x)) };
+}
 
 /** Ticket check-ins from phones -> each person into the open heat. A ticket already used is skipped. */
 export function addTicketJoins(core: Core, rows: TicketJoin[]): Core {
@@ -1125,7 +1138,7 @@ export function addTicketJoins(core: Core, rows: TicketJoin[]): Core {
         const at = Date.parse(r.at) || Date.now();
         const f = submitForm(c, name, [name], at);
         if (!f.id) continue;
-        c = { ...f.core, submissions: (f.core.submissions ?? []).map(x => (x.id === f.id ? { ...x, ticketCode: code, checkinId: -r.id, ...(r.id_hash ? { idHash: r.id_hash } : {}) } : x)) };
+        c = { ...f.core, submissions: (f.core.submissions ?? []).map(x => (x.id === f.id ? { ...x, ticketCode: code, checkinId: -r.id, ...(r.id_hash ? { idHash: r.id_hash } : {}), ...(r.best_ms ? { bestMs: r.best_ms } : {}) } : x)) };
         c = markPaid(c, f.id, at, { keepTogether: true });
         const gid = (c.submissions ?? []).find(x => x.id === f.id)?.groupId;
         if (!gid) continue;
@@ -1135,9 +1148,9 @@ export function addTicketJoins(core: Core, rows: TicketJoin[]): Core {
             const nh = c.heats[c.heats.length - 1];
             c = addToHeat(c, gid, nh.id);
             c = approveHeat(c, nh.id);
-            continue;
-        }
-        c = addToHeat(c, gid, h.id);
+            h = c.heats.find(x => x.id === nh.id);
+        } else c = addToHeat(c, gid, h.id);
+        c = lockKart(c, h?.id, gid);
     }
     return c;
 }
@@ -1161,4 +1174,11 @@ export function nextLevel(bestMs: number | null | undefined): { level: Level; ne
     if (i === 0) return null;
     const up = LEVELS[i - 1];
     return { level: up, needMs: bestMs! - up.under + 1 };
+}
+
+/** Level icon for a driver in a heat (personal-area members only: their best lap when they joined). */
+export function levelIconOf(core: Core, groupId: string): string | undefined {
+    if (!groupId) return undefined;
+    const sub = (core.submissions ?? []).find(x => x.bestMs && (x.groupId === groupId || x.groupIds?.includes(groupId)));
+    return sub ? levelOf(sub.bestMs)?.icon : undefined;
 }

@@ -25,7 +25,7 @@ export function boardOf(core: L.Core, now: number, hist: L.Result[] = [], ext: E
     const { submissions: _unpaid, ...rest } = core;
     // Phone check-ins keep only their number, status and groups (no names), so the customer's personal area can follow them.
     const subs = (core.submissions ?? []).filter(x => x.checkinId != null)
-        .map(x => ({ id: x.id, groupName: '', names: [], createdAt: 0, status: x.status, checkinId: x.checkinId, ...(x.groupIds ? { groupIds: x.groupIds } : {}), ...(x.groupId ? { groupId: x.groupId } : {}) }));
+        .map(x => ({ id: x.id, groupName: '', names: [], createdAt: 0, status: x.status, checkinId: x.checkinId, ...(x.groupIds ? { groupIds: x.groupIds } : {}), ...(x.groupId ? { groupId: x.groupId } : {}), ...(x.bestMs ? { bestMs: x.bestMs } : {}) }));
     // Staff notes never leave the staff computers.
     const groups = rest.groups.map(g => ({ ...g, note: '' }));
     return { core: { ...rest, groups, submissions: subs }, sentAt: now, hist: hist.slice(0, PUBLIC_HISTORY), ext };

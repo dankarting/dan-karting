@@ -695,6 +695,20 @@ test('member ticket: the ride is filed under the member (id_hash) when the heat 
     assert.equal((c.submissions ?? []).find(x => x.ticketCode === 'M2')?.idHash, undefined);
 });
 
+test('member ticket: kart number is fixed on join and the level shows by the name', () => {
+    let c = L.initialCore();
+    const at = new Date(1_000_000).toISOString();
+    c = L.addTicketJoins(c, [{ id: 1, at, ticket: '1-1-1', name: 'א', best_ms: 32_000 }, { id: 2, at, ticket: '2-1-1', name: 'ב' }]);
+    const h = L.queueOf(c)[0];
+    const ds = L.driversOf(c, h);
+    assert.ok(ds.every(d => d.kartSet), 'karts locked');
+    assert.deepEqual(ds.map(d => d.kart), [1, 2]);
+    assert.equal(L.myStatus(c, [], -1).kart, 1);
+    assert.equal(L.myStatus(c, [], -2).kart, 2);
+    assert.equal(L.levelIconOf(c, ds[0].groupId), '🔥');
+    assert.equal(L.levelIconOf(c, ds[1].groupId), undefined);
+});
+
 test('driver levels by best lap', () => {
     assert.equal(L.levelOf(null), null);
     assert.equal(L.levelOf(35_000)?.id, 'rookie');
