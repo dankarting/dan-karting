@@ -242,6 +242,14 @@ export async function memberMe(key: string): Promise<MemberMe | string> {
     if (error || !data) return memberErr(error?.message);
     return data as MemberMe;
 }
+export type PodiumRow = { pos: number; best: number; rides: number; me: boolean; name: string };
+export type PodiumPeriod = { top: PodiumRow[]; myBest: number | null; myPos: number | null; drivers: number };
+export type Podiums = Record<'day' | 'week' | 'month' | 'year' | 'all', PodiumPeriod>;
+/** Leaderboards for the personal area (docs/podium.sql). null = not available (offline or SQL not run yet). */
+export async function memberPodium(key: string): Promise<Podiums | null> {
+    const { data, error } = await supabase.rpc('member_podium', { p_key: key });
+    return error || !data ? null : data as Podiums;
+}
 export async function memberTicket(key: string, ticket: string): Promise<{ id: number } | string> {
     const { data, error } = await supabase.rpc('member_ticket', { p_key: key, p_ticket: ticket });
     if (error) return memberErr(error.message);

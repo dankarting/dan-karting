@@ -125,6 +125,8 @@ export function JoinPage() {
             {err && <p className="err" role="alert">{err}</p>}
             {busy ? <p className="join-sub">רושם…</p> : <TicketScanner onCode={c => void memberScan(c)} />}
             <div className="my-best"><span>🏆 השיא שלי</span><b dir="ltr">{fmtLap(mine?.best ?? null)}</b></div>
+            <Podiums memberKey={member.key} />
+            {mine && mine.rides.length > 1 && <Progress rides={mine.rides} />}
             <button type="button" className="kb ghost join-go" onClick={() => { setErr(''); setStep('area'); if (member) void loadMine(member); }}>הזמנים וההיסטוריה שלי ({mine?.rides.length ?? 0})</button>
             <a className="tj-board ghost" href={location.pathname}>📺 לצפייה בלוח הזמנים החי</a>
             <button type="button" className="join-link" onClick={signOut}>לא {member.first}? יציאה</button>
@@ -347,6 +349,56 @@ function TicketDone({ me, onAgain, again = 'רישום נוסף' }: { me: Me; on
         <a className="tj-board" href={location.pathname}>📺 לצפייה בלוח הזמנים החי</a>
         <button type="button" className="join-link" onClick={onAgain}>{again}</button>
     </div>;
+}
+
+const PERIODS: [keyof Cloud.Podiums, string][] = [['day', 'היום'], ['week', 'השבוע'], ['month', 'החודש'], ['year', 'השנה'], ['all', 'כל הזמנים']];
+/** Podium of the fastest drivers for a period, and where I stand. */
+function Podiums({ memberKey }: { memberKey: string }) {
+    const [data, setData] = useState<Cloud.Podiums | null | undefined>(undefined);
+    const [per, setPer] = useState<keyof Cloud.Podiums>('day');
+    useEffect(() => {
+        let on = true;
+        const load = () => void Cloud.memberPodium(memberKey).then(d => { if (on) setData(d); });
+        load(); const i = setInterval(load, 30_000);
+        return () => { on = false; clearInterval(i); };
+    }, [memberKey]);
+    if (data === null) return null;
+    const p = data?.[per];
+    const top = p?.top ?? [];
+    const podium = [top.find(r => r.pos === 2), top.find(r => r.pos === 1), top.find(r => r.pos === 3)];
+    const rest = top.filter(r => r.pos > 3);
+    const meIn = top.some(r => r.me);
+    return <section className="pdm" aria-label="פודיום">
+        <h2 className="my-h2">🏆 הפודיום</h2>
+        <div className="pdm-tabs" role="tablist">{PERIODS.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={per === k} className={per === k ? 'on' : ''} onClick={() => setPer(k)}>{l}</button>)}</div>
+        {!data ? <p className="join-sub">טוען…</p> : top.length === 0 ? <p className="join-sub">עוד אין זמנים {PERIODS.find(x => x[0] === per)![1]}. אולי אתם הראשונים?</p> : <>
+            <div className="pdm-stage">{podium.map((r, i) => <div key={i} className={`pdm-col p${[2, 1, 3][i]}${r?.me ? ' me' : ''}`}>
+                {r ? <><span className="pdm-name">{r.me ? 'אני' : r.name}</span><bdi className="pdm-time">{L.fmt(r.best)}</bdi></> : <span className="pdm-name">—</span>}
+                <div className="pdm-block">{[2, 1, 3][i]}</div>
+            </div>)}</div>
+            {rest.length > 0 && <ol className="pdm-list">{rest.map(r => <li key={r.pos + r.name} className={r.me ? 'me' : ''}><span className="n">{r.pos}</span><span className="who">{r.me ? 'אני' : r.name}</span><bdi>{L.fmt(r.best)}</bdi></li>)}</ol>}
+            <div className="pdm-mine">{p?.myPos ? <>המקום שלי: <b>{p.myPos}</b> מתוך {p.drivers}{!meIn && p.myBest ? <> · <bdi>{L.fmt(p.myBest)}</bdi></> : null}</> : 'עוד לא נסעתם בתקופה הזו'}</div>
+        </>}
+    </section>;
+}
+
+/** My fastest lap per ride, oldest to newest: am I getting faster? */
+function Progress({ rides }: { rides: Cloud.MyRide[] }) {
+    const pts = rides.filter(r => r.best != null && r.best > 0).slice(0, 20).reverse();
+    if (pts.length < 2) return null;
+    const vals = pts.map(r => r.best!);
+    const lo = Math.min(...vals), hi = Math.max(...vals), span = Math.max(hi - lo, 1);
+    const W = 300, H = 90, pad = 8;
+    const xy = vals.map((v, i) => [pad + (i * (W - pad * 2)) / (vals.length - 1), pad + ((v - lo) / span) * (H - pad * 2)]);
+    const gain = vals[0] - vals[vals.length - 1];
+    return <section className="prg" aria-label="ההתקדמות שלי">
+        <h2 className="my-h2">📈 ההתקדמות שלי</h2>
+        <svg viewBox={`0 0 ${W} ${H}`} className="prg-svg" role="img" aria-label="הקפה מהירה בכל נסיעה">
+            <polyline points={xy.map(p => p.join(',')).join(' ')} fill="none" stroke="#ffd400" strokeWidth="3" strokeLinejoin="round" strokeLinecap="round" />
+            {xy.map((p, i) => <circle key={i} cx={p[0]} cy={p[1]} r={vals[i] === lo ? 5 : 3} fill={vals[i] === lo ? '#c77dff' : '#ffd400'} />)}
+        </svg>
+        <p className="join-sub">{gain > 0 ? <>השתפרת ב-<bdi>{(gain / 1000).toFixed(2)}</bdi> שניות מהנסיעה הראשונה 💪</> : 'כל נסיעה היא הזדמנות לשבור שיא 💪'}</p>
+    </section>;
 }
 
 /** Today's registration on the member's home: which heat and where it stands (live). */

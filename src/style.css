@@ -887,3 +887,23 @@ body { background: #0b0b0c; }
 .tb2 .tb-idle-ic { font-size: clamp(60px, 9vw, 140px); }
 .tb2 .tb-idle b { font-size: clamp(34px, 4.5vw, 72px); font-weight: 900; }
 .tb2 .tb-idle span { font-size: clamp(18px, 2vw, 30px); color: #ffd400; font-weight: 700; }
+.pdm, .prg { margin: 16px 0; }
+.pdm-tabs { display: flex; gap: 6px; overflow-x: auto; margin: 8px 0 14px; }
+.pdm-tabs button { flex: 1 0 auto; padding: 8px 10px; border-radius: 999px; border: 1px solid #2a2f3a; background: #14171d; color: #c7ccd6; font-weight: 700; font-size: 14px; }
+.pdm-tabs button.on { background: #e10600; border-color: #e10600; color: #fff; }
+.pdm-stage { display: grid; grid-template-columns: 1fr 1fr 1fr; align-items: end; gap: 8px; direction: ltr; }
+.pdm-col { display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; }
+.pdm-name { font-weight: 800; font-size: 15px; direction: rtl; } .pdm-time { color: #ffd400; font-weight: 800; font-variant-numeric: tabular-nums; }
+.pdm-block { width: 100%; border-radius: 10px 10px 0 0; display: grid; place-items: center; font-size: 26px; font-weight: 900; color: #111; }
+.pdm-col.p1 .pdm-block { height: 96px; background: linear-gradient(#ffe066, #e6b800); }
+.pdm-col.p2 .pdm-block { height: 70px; background: linear-gradient(#eef1f5, #aab2bf); }
+.pdm-col.p3 .pdm-block { height: 52px; background: linear-gradient(#f0b27a, #b9733a); }
+.pdm-col.me .pdm-name { color: #4ade80; }
+.pdm-list { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 4px; }
+.pdm-list li { display: grid; grid-template-columns: 28px 1fr auto; gap: 8px; padding: 8px 10px; border-radius: 10px; background: #14171d; }
+.pdm-list li.me { outline: 1px solid #4ade80; } .pdm-list .n { color: #9aa3b2; font-weight: 800; } .pdm-list bdi { color: #ffd400; font-weight: 700; }
+.pdm-mine { margin-top: 10px; text-align: center; padding: 10px; border-radius: 12px; background: rgba(74,222,128,.1); border: 1px solid rgba(74,222,128,.4); font-weight: 700; }
+.pdm-mine b { font-size: 22px; color: #4ade80; }
+.prg-svg { width: 100%; height: auto; background: #14171d; border-radius: 12px; }
+.pdm-tabs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; overflow: visible; }
+.pdm-tabs button { padding: 8px 2px; font-size: 13px; white-space: nowrap; }
