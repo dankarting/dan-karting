@@ -283,7 +283,6 @@ function TicketScanner({ onCode }: { onCode: (code: string) => void }) {
     const video = useRef<HTMLVideoElement>(null);
     const [camErr, setCamErr] = useState('');
     const [warn, setWarn] = useState('');
-    const [typed, setTyped] = useState('');
     const done = useRef(false);
     const cb = useRef(onCode); cb.current = onCode;
     useEffect(() => {
@@ -317,7 +316,7 @@ function TicketScanner({ onCode }: { onCode: (code: string) => void }) {
                 if (stop) { stream.getTracks().forEach(t => t.stop()); return; }
                 if (video.current) { video.current.srcObject = stream; await video.current.play().catch(() => undefined); }
                 void tick();
-            } catch { setCamErr('אין גישה למצלמה. אשרו גישה למצלמה בדפדפן, או הקלידו את המספר שעל הכרטיס.'); }
+            } catch { setCamErr('אין גישה למצלמה. אשרו גישה למצלמה בדפדפן ורעננו את הדף, או גשו לקופה.'); }
         })();
         return () => { stop = true; clearTimeout(timer); stream?.getTracks().forEach(t => t.stop()); };
     }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -325,10 +324,6 @@ function TicketScanner({ onCode }: { onCode: (code: string) => void }) {
         {!camErr && <div className="scan-view"><video ref={video} playsInline muted /><i className="scan-frame" aria-hidden="true" /></div>}
         {camErr && <p className="err" role="alert">{camErr}</p>}
         {warn && <p className="err" role="alert">{warn}</p>}
-        <form className="scan-type" onSubmit={e => { e.preventDefault(); if (!isTicketCode(typed)) { setWarn(NOT_TICKET); return; } onCode(typed.trim()); }}>
-            <input className="inp" dir="ltr" inputMode="tel" placeholder="או הקלידו: 218331-10-1" aria-label="מספר הכרטיס" value={typed} onChange={e => { setWarn(''); setTyped(e.target.value); }} />
-            <button type="submit" className="kb ghost" disabled={typed.trim().length < 3}>שליחה</button>
-        </form>
     </div>;
 }
 
