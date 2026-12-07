@@ -672,17 +672,20 @@ test('ticket self check-in: fills the open heat, one heat per ticket, registrati
     let c = L.initialCore();
     const at = new Date(1_000_000).toISOString();
     const rows = Array.from({ length: 12 }, (_, i) => ({ id: i + 1, at, ticket: `T${i}`, name: `נהג ${i + 1}` }));
-    c = L.addTicketJoins(c, [...rows, { id: 99, at, ticket: 'T0', name: 'שוב' }]);
+    c = L.addTicketJoins(c, [...rows, { id: 5, at, ticket: 'T0', name: 'שוב' }]);
     const q = L.queueOf(c);
     assert.equal(q.length, 2);
     assert.equal(L.heatCount(q[0]), c.settings.capacity);
-    assert.equal(L.heatCount(q[1]), 12 - c.settings.capacity, 'the used ticket T0 is not added again');
+    assert.equal(L.heatCount(q[1]), 12 - c.settings.capacity, 'the same check-in row is not added again');
     assert.equal(L.openHeatOf(c)?.id, q[1].id);
     c = L.startHeat(c, q[0].id, 2_000_000, 1);
     assert.equal(L.openHeatOf(c)?.id, q[1].id, 'heat on track takes no registrations');
     c = L.addTicketJoins(c, [{ id: 100, at, ticket: 'NEW', name: 'דני' }]);
     assert.equal(L.heatCount(L.queueOf(c)[0]), 3);
     assert.equal(L.myStatus(c, [], -100).kind, 'queued');
+    // the same voucher on another day is a new check-in row: it must be placed (the database allows one use per day)
+    c = L.addTicketJoins(c, [{ id: 200, at, ticket: 'T1', name: 'מחר' }]);
+    assert.equal(L.myStatus(c, [], -200).kind, 'queued');
 });
 
 test('member ticket: the ride is filed under the member (id_hash) when the heat is saved', () => {

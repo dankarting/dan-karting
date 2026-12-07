@@ -338,7 +338,9 @@ function TicketDone({ me, onAgain, again = 'רישום נוסף' }: { me: Me; on
     useEffect(() => { void Cloud.fetchBoard().then(p => { if (p) setBoard(p); }); return Cloud.subscribeBoard(setBoard); }, []);
     const st = board ? L.myStatus(board.core, board.hist ?? [], me.cid) : null;
     const heat = st?.heatNum;
-    const line = !st || st.kind === 'pending' || st.kind === 'waiting' ? 'משבצים אתכם למקצה…'
+    const [slow, setSlow] = useState(false);
+    useEffect(() => { const t = setTimeout(() => setSlow(true), 40_000); return () => clearTimeout(t); }, []);
+    const line = !st || st.kind === 'pending' || st.kind === 'waiting' ? (slow ? 'זה לוקח יותר מהרגיל. אם עוד דקה לא מופיע מקצה, גשו לקופה.' : 'משבצים אתכם למקצה…')
         : st.kind === 'queued' ? (st.ahead ? `לפניכם ${st.ahead === 1 ? 'מקצה אחד' : `${st.ahead} מקצים`}` : 'אתם הבאים! תתכוננו')
         : st.kind === 'called' ? '📣 גשו למסלול עכשיו!' : st.kind === 'racing' ? '🏁 אתם על המסלול' : st.kind === 'done' ? '🏆 סיימתם' : '';
     return <div className="join-card tj-done">

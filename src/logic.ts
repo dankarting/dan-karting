@@ -1134,7 +1134,8 @@ export function addTicketJoins(core: Core, rows: TicketJoin[]): Core {
     for (const r of rows) {
         const code = r.ticket.trim();
         const name = r.name.trim() || 'נהג';
-        if (!code || (c.submissions ?? []).some(x => x.ticketCode === code || x.checkinId === -r.id)) continue;
+        // one use per ticket per DAY is checked by the database; here only the same check-in row twice is skipped
+        if (!code || (c.submissions ?? []).some(x => x.checkinId === -r.id)) continue;
         const at = Date.parse(r.at) || Date.now();
         const f = submitForm(c, name, [name], at);
         if (!f.id) continue;
