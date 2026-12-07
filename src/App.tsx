@@ -563,7 +563,9 @@ function WallDisplay(p: { title: string; sub: string; totalLaps: number; clock?:
         </header>
         {!p.real && <div className="wall-sim">סימולציה · נתוני דמה · לא שעון אמיתי</div>}
         <div className={`tb-main${showSide ? ' side' : ''}`}>
-            <TimingTable rows={p.rows} dense={dense} live={p.state === 'live'} totalLaps={p.totalLaps} />
+            {p.rows.length === 0 && p.state === 'wait'
+                ? <div className="tb-idle"><div className="tb-idle-ic" aria-hidden="true">🏁</div><b>{p.title}</b><span>{p.reg ? `נרשמים עכשיו למקצה ${p.reg.num}` : 'סרקו את הקוד כדי להירשם'}</span></div>
+                : <TimingTable rows={p.rows} dense={dense} live={p.state === 'live'} totalLaps={p.totalLaps} />}
             {showSide && <aside className="tb-side">
                 {bestRow && <div className="tb-card tb-rec"><div className="tb-ct"><span>⚡ הקפה מהירה במקצה</span></div><bdi className="tb-big">{L.fmt(bestRow.best)}</bdi><div className="tb-who">{bestRow.label} · קארט {bestRow.kart}</div></div>}
                 <div className="tb-card tb-qr"><JoinQr size={120} url={joinUrl()} label="QR להרשמה למקצה" /><p>{p.reg ? <>נרשמים עכשיו<br />למקצה {p.reg.num}</> : 'הרשמה למקצה'}<small>סרקו, כתבו שם וסרקו את הכרטיס מהקופה</small></p></div>
@@ -774,7 +776,11 @@ export function TrackScreen({ core, now, onClose, ext, ctl, hist }: { core: L.Co
         return <WallDisplay reg={regOf(core)} noPodium title={`מקצה ${last.heatNum} · תוצאות`} sub={`המקצה האחרון · ${timeOf(last.at)}`} totalLaps={0} state="done" rows={rows} onClose={onClose} controls={controls} real={!last.simulated} srcName="המסלול"
             day={dayBestsOf(hist, [], now)} footer={next ? <><b>הבא בתור:</b> מקצה {next.num} ({L.heatCount(next)} נהגים)</> : undefined} />;
     }
-    return <CallDisplay core={core} state={sc.state === 'race' ? 'empty' : sc.state} heat={sc.heat} onClose={onClose} controls={controls} />;
+    if (sc.state === 'call') return <CallDisplay core={core} state="call" heat={sc.heat} onClose={onClose} controls={controls} />;
+    // nothing to show (no heat yet, or staff hid the last one): the same board, waiting for the next heat
+    const nx = sc.heat;
+    return <WallDisplay reg={regOf(core)} real title="ממתינים למקצה הבא" sub={nx ? `הבא בתור: מקצה ${nx.num} · ${L.heatCount(nx)} נהגים` : 'המקצה הבא יתחיל בקרוב'} totalLaps={0} state="wait" rows={[]} onClose={onClose} controls={controls}
+        day={dayBestsOf(hist ?? [], [], now)} footer={nx ? <><b>הבא בתור:</b> מקצה {nx.num} ({L.heatCount(nx)} נהגים)</> : undefined} />;
 }
 
 /** Heat length picker: 10 minutes is the minimum, 20 the other common option, or any value up to 30. */
