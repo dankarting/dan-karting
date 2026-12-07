@@ -14,4 +14,4 @@ document.documentElement.lang = 'he';
 // Customers check in from their phone with ?join (QR at the counter).
 const q = new URLSearchParams(location.search);
 const staff = q.has('staff');
-createRoot(document.getElementById('root')!).render(q.has('check') ? <CheckPage /> : q.has('join') ? <JoinPage /> : staff ? <StaffGate><FileRouter><App /></FileRouter></StaffGate> : <PublicBoard />);
+createRoot(document.getElementById('root')!).render(q.has('check') ? <CheckPage /> : q.has('join') || q.has('me') ? <JoinPage /> : staff ? <StaffGate><FileRouter><App /></FileRouter></StaffGate> : <PublicBoard />);

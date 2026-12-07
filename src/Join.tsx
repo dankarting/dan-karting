@@ -247,7 +247,7 @@ function MyHistory({ h, onBack, onOut }: { h: Cloud.MyRides; onBack: () => void;
 }
 
 /** The check-in address (same site, ?join). */
-export const joinUrl = () => `${location.origin}${location.pathname}?join`;
+export const joinUrl = () => `${location.origin}${location.pathname}?me`;
 
 /** QR code as an SVG for the counter sign. */
 export function JoinQr({ size = 220, url, label = 'QR להרשמה' }: { size?: number; url?: string; label?: string }) {

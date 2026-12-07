@@ -1357,7 +1357,7 @@ export function PublicBoard() {
     const hist = board.hist ?? [];
     const nav = <nav className="pub-tabs" aria-label="לשוניות">
         {PUB_TABS.map(([id, label]) => <button key={id} type="button" className={tab === id ? 'on' : ''} aria-current={tab === id ? 'page' : undefined} onClick={() => setTab(id)}>{label}{id === 'results' && hist.length ? <i>{hist.length}</i> : null}</button>)}
-        <a className="pub-tab-join" href="?join">הרשמה / האזור שלי</a>
+        <a className="pub-tab-join" href="?me">הרשמה / האזור שלי</a>
     </nav>;
     if (tab !== 'live') return <div className="dk pub-hist">
         <div className="pub-hist-top"><Logo /><span className={`pub-conn static ${conn === 'SUBSCRIBED' ? 'ok' : ''}`}>{conn === 'SUBSCRIBED' ? '● שידור חי' : 'מתחבר…'}</span></div>
