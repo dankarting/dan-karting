@@ -695,5 +695,17 @@ test('member ticket: the ride is filed under the member (id_hash) when the heat 
     assert.equal((c.submissions ?? []).find(x => x.ticketCode === 'M2')?.idHash, undefined);
 });
 
+test('driver levels by best lap', () => {
+    assert.equal(L.levelOf(null), null);
+    assert.equal(L.levelOf(35_000)?.id, 'rookie');
+    assert.equal(L.levelOf(33_700)?.id, 'rookie');
+    assert.equal(L.levelOf(33_699)?.id, 'expert');
+    assert.equal(L.levelOf(29_999)?.id, 'master');
+    assert.equal(L.levelOf(26_500)?.id, 'elite');
+    assert.equal(L.nextLevel(34_000)?.level.id, 'expert');
+    assert.equal(L.nextLevel(34_000)?.needMs, 301);
+    assert.equal(L.nextLevel(26_000), null);
+});
+
 console.log(`\n${passed} passed, ${failed.length} failed`);
 if (failed.length) process.exit(1);

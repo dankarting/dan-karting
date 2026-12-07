@@ -1141,3 +1141,24 @@ export function addTicketJoins(core: Core, rows: TicketJoin[]): Core {
     }
     return c;
 }
+
+// ---------------------------------------------------------------- driver levels (owner 2026-12-07)
+/** Levels by best lap (ms), fastest first. Under 27.0 s elite, under 30.0 master, under 33.7 expert, else rookie. */
+export const LEVELS = [
+    { id: 'elite', name: 'עלית', icon: '💎', under: 27_000 },
+    { id: 'master', name: 'מאסטר', icon: '🥇', under: 30_000 },
+    { id: 'expert', name: 'מומחה', icon: '🔥', under: 33_700 },
+    { id: 'rookie', name: 'מתחיל', icon: '🏁', under: Infinity },
+] as const;
+export type Level = typeof LEVELS[number];
+export const levelOf = (bestMs: number | null | undefined): Level | null =>
+    bestMs == null || !(bestMs > 0) ? null : LEVELS.find(l => bestMs < l.under)!;
+/** The next level up and how much faster (ms) the best lap must get to reach it. null at the top or with no time. */
+export function nextLevel(bestMs: number | null | undefined): { level: Level; needMs: number } | null {
+    const cur = levelOf(bestMs);
+    if (!cur) return null;
+    const i = LEVELS.findIndex(l => l.id === cur.id);
+    if (i === 0) return null;
+    const up = LEVELS[i - 1];
+    return { level: up, needMs: bestMs! - up.under + 1 };
+}

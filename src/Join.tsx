@@ -125,6 +125,7 @@ export function JoinPage() {
             {err && <p className="err" role="alert">{err}</p>}
             {busy ? <p className="join-sub">רושם…</p> : <TicketScanner onCode={c => void memberScan(c)} />}
             <div className="my-best"><span>🏆 השיא שלי</span><b dir="ltr">{fmtLap(mine?.best ?? null)}</b></div>
+            <LevelCard best={mine?.best ?? null} />
             <Podiums memberKey={member.key} />
             {mine && mine.rides.length > 1 && <Progress rides={mine.rides} />}
             <button type="button" className="kb ghost join-go" onClick={() => { setErr(''); setStep('area'); if (member) void loadMine(member); }}>הזמנים וההיסטוריה שלי ({mine?.rides.length ?? 0})</button>
@@ -351,6 +352,17 @@ function TicketDone({ me, onAgain, again = 'רישום נוסף' }: { me: Me; on
     </div>;
 }
 
+/** My level (by best lap), the ladder, and how much faster to the next one. */
+function LevelCard({ best }: { best: number | null }) {
+    const lv = L.levelOf(best);
+    const nx = L.nextLevel(best);
+    return <section className={`lvl${lv ? ` ${lv.id}` : ''}`} aria-label="הרמה שלי">
+        <div className="lvl-top"><span className="lvl-ic" aria-hidden="true">{lv?.icon ?? '🏁'}</span><div><small>הרמה שלי</small><b>{lv?.name ?? 'עוד אין זמן'}</b></div></div>
+        <ol className="lvl-ladder">{[...L.LEVELS].reverse().map(l => <li key={l.id} className={`${l.id}${lv?.id === l.id ? ' on' : ''}`}><span>{l.icon}</span><b>{l.name}</b><small>{l.under === Infinity ? 'כולם' : <>מתחת ל-<bdi>{(l.under / 1000).toFixed(1)}</bdi></>}</small></li>)}</ol>
+        <p className="lvl-next">{!lv ? 'אחרי הנסיעה הראשונה תקבלו רמה.' : nx ? <>עוד <bdi>{(nx.needMs / 1000).toFixed(2)}</bdi> שניות לרמת {nx.level.icon} {nx.level.name}</> : 'הגעתם לרמה הכי גבוהה! 💎'}</p>
+    </section>;
+}
+
 const PERIODS: [keyof Cloud.Podiums, string][] = [['day', 'היום'], ['week', 'השבוע'], ['month', 'החודש'], ['year', 'השנה'], ['all', 'כל הזמנים']];
 /** Podium of the fastest drivers for a period, and where I stand. */
 function Podiums({ memberKey }: { memberKey: string }) {
@@ -373,10 +385,10 @@ function Podiums({ memberKey }: { memberKey: string }) {
         <div className="pdm-tabs" role="tablist">{PERIODS.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={per === k} className={per === k ? 'on' : ''} onClick={() => setPer(k)}>{l}</button>)}</div>
         {!data ? <p className="join-sub">טוען…</p> : top.length === 0 ? <p className="join-sub">עוד אין זמנים {PERIODS.find(x => x[0] === per)![1]}. אולי אתם הראשונים?</p> : <>
             <div className="pdm-stage">{podium.map((r, i) => <div key={i} className={`pdm-col p${[2, 1, 3][i]}${r?.me ? ' me' : ''}`}>
-                {r ? <><span className="pdm-name">{r.me ? 'אני' : r.name}</span><bdi className="pdm-time">{L.fmt(r.best)}</bdi></> : <span className="pdm-name">—</span>}
+                {r ? <><span className="pdm-name">{L.levelOf(r.best)?.icon} {r.me ? 'אני' : r.name}</span><bdi className="pdm-time">{L.fmt(r.best)}</bdi></> : <span className="pdm-name">—</span>}
                 <div className="pdm-block">{[2, 1, 3][i]}</div>
             </div>)}</div>
-            {rest.length > 0 && <ol className="pdm-list">{rest.map(r => <li key={r.pos + r.name} className={r.me ? 'me' : ''}><span className="n">{r.pos}</span><span className="who">{r.me ? 'אני' : r.name}</span><bdi>{L.fmt(r.best)}</bdi></li>)}</ol>}
+            {rest.length > 0 && <ol className="pdm-list">{rest.map(r => <li key={r.pos + r.name} className={r.me ? 'me' : ''}><span className="n">{r.pos}</span><span className="who">{L.levelOf(r.best)?.icon} {r.me ? 'אני' : r.name}</span><bdi>{L.fmt(r.best)}</bdi></li>)}</ol>}
             <div className="pdm-mine">{p?.myPos ? <>המקום שלי: <b>{p.myPos}</b> מתוך {p.drivers}{!meIn && p.myBest ? <> · <bdi>{L.fmt(p.myBest)}</bdi></> : null}</> : 'עוד לא נסעתם בתקופה הזו'}</div>
         </>}
     </section>;

@@ -907,3 +907,12 @@ body { background: #0b0b0c; }
 .prg-svg { width: 100%; height: auto; background: #14171d; border-radius: 12px; }
 .pdm-tabs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; overflow: visible; }
 .pdm-tabs button { padding: 8px 2px; font-size: 13px; white-space: nowrap; }
+.lvl { margin: 14px 0; padding: 14px; border-radius: 16px; background: #14171d; border: 1px solid #2a2f3a; }
+.lvl.expert { border-color: #f97316; } .lvl.master { border-color: #ffd400; } .lvl.elite { border-color: #c77dff; box-shadow: 0 0 24px rgba(199,125,255,.25); }
+.lvl-top { display: flex; align-items: center; gap: 12px; } .lvl-ic { font-size: 40px; }
+.lvl-top small { display: block; color: #9aa3b2; font-weight: 700; } .lvl-top b { font-size: 28px; font-weight: 900; }
+.lvl-ladder { list-style: none; padding: 0; margin: 12px 0 8px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.lvl-ladder li { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 2px; border-radius: 10px; background: #0f1116; opacity: .55; text-align: center; }
+.lvl-ladder li.on { opacity: 1; background: rgba(225,6,0,.18); outline: 2px solid #e10600; }
+.lvl-ladder span { font-size: 20px; } .lvl-ladder b { font-size: 14px; } .lvl-ladder small { font-size: 11px; color: #9aa3b2; }
+.lvl-next { margin: 6px 0 0; text-align: center; font-weight: 700; color: #ffd400; }
