@@ -568,7 +568,7 @@ function WallDisplay(p: { title: string; sub: string; totalLaps: number; clock?:
                 : <TimingTable rows={p.rows} dense={dense} live={p.state === 'live'} totalLaps={p.totalLaps} />}
             {showSide && <aside className="tb-side">
                 {bestRow && <div className="tb-card tb-rec"><div className="tb-ct"><span>⚡ הקפה מהירה במקצה</span></div><bdi className="tb-big">{L.fmt(bestRow.best)}</bdi><div className="tb-who">{bestRow.label} · קארט {bestRow.kart}</div></div>}
-                <div className="tb-card tb-qr"><JoinQr size={120} url={joinUrl()} label="QR להרשמה למקצה" /><p>{p.reg ? <>נרשמים עכשיו<br />למקצה {p.reg.num}</> : 'הרשמה למקצה'}<small>סרקו, כתבו שם וסרקו את הכרטיס מהקופה</small></p></div>
+                <div className="tb-card tb-qr"><JoinQr size={120} url={joinUrl()} label="QR להרשמה למקצה" /><p>{p.reg ? <>נרשמים עכשיו<br />למקצה {p.reg.num}</> : 'הרשמה למקצה'}<small>סרקו, הירשמו פעם אחת וסרקו את השובר מהקופה</small></p></div>
                 {p.reg && p.reg.names.length > 0 && <div className="tb-card tb-reg"><div className="tb-ct"><span>✍️ נרשמו למקצה {p.reg.num}</span><span>{p.reg.free > 0 ? `עוד ${p.reg.free} מקומות` : 'מלא'}</span></div><div className="tb-reg-n">{p.reg.names.map((n, i) => <span key={i}>{n}</span>)}</div></div>}
                 {day.length > 0 && <div className="tb-card"><div className="tb-ct"><span>🏆 הכי מהירים היום</span><span>{day.length} נהגים</span></div>
                     <ol className="tb-day">{day.slice(0, 5).map((d, i) => <li key={d.label} className={d.live ? 'live' : ''}><span className="n">{i + 1}</span><span className="who">{d.label}{d.live && p.state === 'live' ? <i> ● במסלול</i> : null}</span><bdi>{L.fmt(d.best)}</bdi></li>)}</ol>
