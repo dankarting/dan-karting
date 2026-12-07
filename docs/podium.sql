@@ -12,7 +12,7 @@ declare
   d0 timestamp := date_trunc('day', ln);
   periods text[] := array['day', 'week', 'month', 'year', 'all'];
   starts timestamp[];
-  out jsonb := '{}'::jsonb;
+  res jsonb := '{}'::jsonb;
   i int; st timestamptz; top jsonb; mine int; rk int;
 begin
   if m.id is null then raise exception 'no member'; end if;
@@ -40,10 +40,10 @@ begin
         select min(r.best_ms) as b from rides r join members mm on mm.id_hash = r.id_hash
          where r.at >= st and r.best_ms > 0 group by r.id_hash) x where x.b < mine;
     end if;
-    out := out || jsonb_build_object(periods[i], jsonb_build_object('top', top, 'myBest', mine, 'myPos', rk,
+    res := res || jsonb_build_object(periods[i], jsonb_build_object('top', top, 'myBest', mine, 'myPos', rk,
              'drivers', (select count(distinct r.id_hash) from rides r join members mm on mm.id_hash = r.id_hash where r.at >= st and r.best_ms > 0)));
   end loop;
-  return out;
+  return res;
 end $$;
 
 revoke all on function public.member_podium(text) from public;
