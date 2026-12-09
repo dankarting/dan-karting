@@ -30,27 +30,28 @@ import (
 	"go.bug.st/serial"
 )
 
-const version = "2.0.0"
+const version = "2.1.0"
 
 type Config struct {
-	Source        string  `json:"source"` // auto (RentiX first, then the decoder) | rentix | decoder
-	RentixHost    string  `json:"rentix_host"`
-	RentixPort    int     `json:"rentix_port"`
-	Connection    string  `json:"connection"` // decoder: auto | serial | tcp
-	ComPort       string  `json:"com_port"`   // decoder: auto | COM3 ...
-	Baud          int     `json:"baud"`       // decoder: 0 = try common speeds
-	DecoderHost   string  `json:"decoder_host"`
-	DecoderPort   int     `json:"decoder_port"`
-	RC2TimeUnitMs float64 `json:"rc2_time_unit_ms"`
-	MinLapSec     float64 `json:"min_lap_sec"`  // decoder: crossings closer than this are double reads
-	HeatGapSec    float64 `json:"heat_gap_sec"` // decoder: this long without crossings = the heat is over
-	LocalPort     int     `json:"local_port"`   // the staff page reads http://localhost:<port>
-	RelayPort     int     `json:"relay_port"`   // decoder: >0 re-serves the raw stream on 127.0.0.1:<port>
+	Source           string  `json:"source"`            // auto (RentiX/Orbits feed, then Speedhive, then the decoder) | rentix | speedhive | decoder
+	SpeedhiveAccount string  `json:"speedhive_account"` // Orbits timing account on Speedhive (start of the event id); "" = off
+	RentixHost       string  `json:"rentix_host"`
+	RentixPort       int     `json:"rentix_port"`
+	Connection       string  `json:"connection"` // decoder: auto | serial | tcp
+	ComPort          string  `json:"com_port"`   // decoder: auto | COM3 ...
+	Baud             int     `json:"baud"`       // decoder: 0 = try common speeds
+	DecoderHost      string  `json:"decoder_host"`
+	DecoderPort      int     `json:"decoder_port"`
+	RC2TimeUnitMs    float64 `json:"rc2_time_unit_ms"`
+	MinLapSec        float64 `json:"min_lap_sec"`  // decoder: crossings closer than this are double reads
+	HeatGapSec       float64 `json:"heat_gap_sec"` // decoder: this long without crossings = the heat is over
+	LocalPort        int     `json:"local_port"`   // the staff page reads http://localhost:<port>
+	RelayPort        int     `json:"relay_port"`   // decoder: >0 re-serves the raw stream on 127.0.0.1:<port>
 }
 
 func defaults() Config {
 	return Config{
-		Source: "auto", RentixHost: "192.168.0.1", RentixPort: 50000,
+		Source: "auto", SpeedhiveAccount: "SKJHNRVR", RentixHost: "192.168.0.1", RentixPort: 50000,
 		Connection: "auto", ComPort: "auto", Baud: 0, DecoderPort: 5403,
 		RC2TimeUnitMs: 1, MinLapSec: 15, HeatGapSec: 60, LocalPort: 8787,
 	}
@@ -92,7 +93,8 @@ func main() {
 	}
 	cfg := loadConfig()
 	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
-	fs.StringVar(&cfg.Source, "source", cfg.Source, "auto | rentix | decoder")
+	fs.StringVar(&cfg.Source, "source", cfg.Source, "auto | rentix | speedhive | decoder")
+	fs.StringVar(&cfg.SpeedhiveAccount, "speedhive", cfg.SpeedhiveAccount, "Speedhive timing account (start of the event id)")
 	fs.StringVar(&cfg.RentixHost, "rentix", cfg.RentixHost, "RentiX computer address")
 	fs.IntVar(&cfg.RentixPort, "rentix-port", cfg.RentixPort, "RentiX RMonitor port")
 	fs.StringVar(&cfg.DecoderHost, "host", cfg.DecoderHost, "decoder IP (network decoder)")
@@ -172,6 +174,25 @@ func run(cfg Config, verbose bool) {
 	lastBy := map[string]int64{}
 	count := 0
 	for {
+		if cfg.SpeedhiveAccount != "" && (cfg.Source == "speedhive" || cfg.Source == "auto") {
+			useSH := cfg.Source == "speedhive"
+			if !useSH {
+				if c, err := connectRentix(&cfg); err == nil {
+					c.src.Close() // the Orbits/RentiX feed is there: read it below (faster than the internet)
+				} else {
+					useSH = true
+				}
+			}
+			if useSH {
+				err := runSpeedhive(&cfg, board)
+				fmt.Println("!! ", err)
+				board.SetConn(false, "", err.Error())
+				if cfg.Source == "speedhive" {
+					time.Sleep(5 * time.Second)
+					continue
+				}
+			}
+		}
 		c, err := connect(&cfg)
 		if err != nil {
 			board.SetConn(false, "", err.Error())

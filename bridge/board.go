@@ -33,6 +33,8 @@ type Board struct {
 	passings []string
 	// decoder: one heat at a time
 	dec *DecoderHeat
+	// speedhive: the whole current heat, rendered each poll
+	static []string
 }
 
 func NewBoard() *Board { return &Board{records: map[string]string{}} }
@@ -210,12 +212,21 @@ func (b *Board) AddPassing(tx string, t int64, gapMs, minLapMs int64) {
 	b.mu.Unlock()
 }
 
+// SetLines replaces the whole board (Speedhive).
+func (b *Board) SetLines(lines []string) {
+	b.mu.Lock()
+	b.static, b.at = lines, time.Now().UnixMilli()
+	b.mu.Unlock()
+}
+
 func (b *Board) Snapshot() map[string]any {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	var lines []string
 	if b.source == "decoder" {
 		lines = b.dec.Lines(time.Now().UnixMilli())
+	} else if b.source == "speedhive" {
+		lines = append(lines, b.static...)
 	} else {
 		for _, k := range b.keys {
 			lines = append(lines, b.records[k])
