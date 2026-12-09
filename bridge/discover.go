@@ -101,6 +101,15 @@ func connectRentix(cfg *Config) (*conn, error) {
 	if c, err := openTCP(cfg.RentixHost, cfg.RentixPort); err == nil {
 		return &conn{src: c, desc: fmt.Sprintf("RentiX/Orbits %s:%d", cfg.RentixHost, cfg.RentixPort)}, nil
 	}
+	// Orbits/RentiX may run on this same computer.
+	if cfg.RentixHost != "127.0.0.1" {
+		if c, err := openTCP("127.0.0.1", cfg.RentixPort); err == nil {
+			cfg.RentixHost = "127.0.0.1"
+			saveConfig(*cfg)
+			fmt.Printf("OK  found RentiX/Orbits on this computer (port %d, saved)\n", cfg.RentixPort)
+			return &conn{src: c, desc: fmt.Sprintf("RentiX/Orbits 127.0.0.1:%d", cfg.RentixPort)}, nil
+		}
+	}
 	for _, a := range scanLAN([]int{cfg.RentixPort}, false) {
 		c, err := openTCP(a.host, a.port)
 		if err != nil {
