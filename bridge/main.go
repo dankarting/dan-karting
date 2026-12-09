@@ -197,10 +197,10 @@ func run(cfg Config, verbose bool) {
 				}
 				board.AddRMonitor(line)
 				if n++; n == 1 {
-					fmt.Println("OK  receiving RentiX live timing")
+					fmt.Println("OK  receiving RentiX/Orbits live timing")
 				}
 			}
-			fmt.Println("!!  RentiX connection closed:", sc.Err())
+			fmt.Println("!!  RentiX/Orbits connection closed:", sc.Err())
 		} else {
 			readDecoder(c, &cfg, verbose, capture, relay, clock, board, lastBy, &count)
 		}
@@ -365,7 +365,7 @@ func find(cfg Config) {
 	for _, a := range found {
 		what := "decoder"
 		if a.port == cfg.RentixPort {
-			what = "RentiX"
+			what = "RentiX/Orbits"
 		}
 		fmt.Printf("FOUND  %s at %s port %d\n", what, a.host, a.port)
 	}

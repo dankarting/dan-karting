@@ -99,7 +99,7 @@ func connect(cfg *Config) (*conn, error) {
 // connectRentix opens RentiX's live scoreboard feed (RMonitor, read-only): the saved/default address, else a search.
 func connectRentix(cfg *Config) (*conn, error) {
 	if c, err := openTCP(cfg.RentixHost, cfg.RentixPort); err == nil {
-		return &conn{src: c, desc: fmt.Sprintf("RentiX %s:%d", cfg.RentixHost, cfg.RentixPort)}, nil
+		return &conn{src: c, desc: fmt.Sprintf("RentiX/Orbits %s:%d", cfg.RentixHost, cfg.RentixPort)}, nil
 	}
 	for _, a := range scanLAN([]int{cfg.RentixPort}, false) {
 		c, err := openTCP(a.host, a.port)
@@ -108,10 +108,10 @@ func connectRentix(cfg *Config) (*conn, error) {
 		}
 		cfg.RentixHost = a.host
 		saveConfig(*cfg)
-		fmt.Printf("OK  found RentiX at %s:%d (saved)\n", a.host, a.port)
-		return &conn{src: c, desc: fmt.Sprintf("RentiX %s:%d", a.host, a.port)}, nil
+		fmt.Printf("OK  found RentiX/Orbits at %s:%d (saved)\n", a.host, a.port)
+		return &conn{src: c, desc: fmt.Sprintf("RentiX/Orbits %s:%d", a.host, a.port)}, nil
 	}
-	return nil, fmt.Errorf("RentiX not found (%s:%d)", cfg.RentixHost, cfg.RentixPort)
+	return nil, fmt.Errorf("RentiX/Orbits not found (%s:%d). On the timing computer: in Orbits open Distribution > Scoreboard Settings, choose RMonitor, tick Enable Scoreboard Feed, check the port is %d, and allow Orbits in Windows Firewall", cfg.RentixHost, cfg.RentixPort, cfg.RentixPort)
 }
 
 // connectDecoder returns a working decoder connection, searching for one if needed.
