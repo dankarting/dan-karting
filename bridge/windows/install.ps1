@@ -24,7 +24,7 @@ New-Item -ItemType Directory -Force -Path $dir | Out-Null
 Get-Process dk-bridge -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 Start-Sleep -Milliseconds 500
 
-foreach ($f in 'dk-bridge.exe', 'find.cmd', 'test.cmd', 'simulator.cmd') {
+foreach ($f in 'dk-bridge.exe', 'find.cmd', 'test.cmd', 'simulator.cmd', 'Start-Y.cmd') {
     Write-Host "downloading $f ..."
     Invoke-WebRequest -UseBasicParsing -Uri "$base/$f" -OutFile (Join-Path $dir $f)
 }
