@@ -100,6 +100,8 @@ func connect(cfg *Config) (*conn, error) {
 func connectRentix(cfg *Config) (*conn, error) {
 	if c, err := openTCP(cfg.RentixHost, cfg.RentixPort); err == nil {
 		return &conn{src: c, desc: fmt.Sprintf("RentiX/Orbits %s:%d", cfg.RentixHost, cfg.RentixPort)}, nil
+	} else if cfg.Fixed {
+		return nil, err
 	}
 	// Orbits/RentiX may run on this same computer.
 	if cfg.RentixHost != "127.0.0.1" {

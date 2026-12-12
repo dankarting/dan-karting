@@ -30,9 +30,10 @@ import (
 	"go.bug.st/serial"
 )
 
-const version = "2.1.0"
+const version = "2.1.1-lan"
 
 type Config struct {
+	Fixed            bool    `json:"-"`
 	Source           string  `json:"source"`            // auto (RentiX/Orbits feed, then Speedhive, then the decoder) | rentix | speedhive | decoder
 	SpeedhiveAccount string  `json:"speedhive_account"` // Orbits timing account on Speedhive (start of the event id); "" = off
 	RentixHost       string  `json:"rentix_host"`
@@ -107,7 +108,11 @@ func main() {
 	speed := fs.Float64("speed", 1, "sim/fake: time speed-up")
 	format := fs.String("format", "p3", "fake-decoder: p3 | rc2")
 	listenPort := fs.Int("listen", 0, "fake-*: TCP port to serve")
+	fs.BoolVar(&cfg.Fixed, "fixed", false, "only use the specified RentiX host")
 	_ = fs.Parse(args)
+	if cfg.Fixed {
+		cfg.Source = "rentix"
+	}
 
 	fmt.Printf("Dan Karting timing bridge %s\n", version)
 	switch cmd {
@@ -174,11 +179,13 @@ func run(cfg Config, verbose bool) {
 	lastBy := map[string]int64{}
 	count := 0
 	for {
+		var c *conn
+		var err error
 		if cfg.SpeedhiveAccount != "" && (cfg.Source == "speedhive" || cfg.Source == "auto") {
 			useSH := cfg.Source == "speedhive"
 			if !useSH {
-				if c, err := connectRentix(&cfg); err == nil {
-					c.src.Close() // the Orbits/RentiX feed is there: read it below (faster than the internet)
+				if c, err = connectRentix(&cfg); err == nil {
+					c.kind = "rentix"
 				} else {
 					useSH = true
 				}
@@ -193,7 +200,9 @@ func run(cfg Config, verbose bool) {
 				}
 			}
 		}
-		c, err := connect(&cfg)
+		if c == nil {
+			c, err = connect(&cfg)
+		}
 		if err != nil {
 			board.SetConn(false, "", err.Error())
 			fmt.Println("!! ", err, "- trying again in 5 s")
@@ -202,33 +211,57 @@ func run(cfg Config, verbose bool) {
 		}
 		fmt.Println("OK  connected:", c.desc)
 		fmt.Println("    Ready. Keep this window open.")
-		board.SetConn(true, c.kind, "")
 		if c.kind == "rentix" {
-			sc := bufio.NewScanner(c.src)
-			sc.Buffer(make([]byte, 64*1024), 1024*1024)
-			sc.Split(scanCRLF)
-			n := 0
-			for sc.Scan() {
-				line := decodeText(sc.Bytes())
-				if capture != nil {
-					fmt.Fprintf(capture, "%s %s\n", time.Now().Format("15:04:05.000"), line)
-				}
-				if verbose {
-					fmt.Println("   ", line)
-				}
-				board.AddRMonitor(line)
-				if n++; n == 1 {
-					fmt.Println("OK  receiving RentiX/Orbits live timing")
-				}
-			}
-			fmt.Println("!!  RentiX/Orbits connection closed:", sc.Err())
+			board.SetConn(false, "rentix", "waiting for RMonitor data")
+			err = readRentix(c.src.(net.Conn), board, capture, verbose, 30*time.Second)
+			fmt.Println("!! RentiX connection lost:", err)
 		} else {
+			board.SetConn(true, c.kind, "")
 			readDecoder(c, &cfg, verbose, capture, relay, clock, board, lastBy, &count)
 		}
 		c.src.Close()
-		board.SetConn(false, "", "connection lost")
+		if err != nil {
+			board.SetConn(false, "", err.Error())
+		} else {
+			board.SetConn(false, "", "connection lost")
+		}
 		time.Sleep(2 * time.Second)
 	}
+}
+
+func readRentix(c net.Conn, board *Board, capture *os.File, verbose bool, timeout time.Duration) error {
+	sc := bufio.NewScanner(c)
+	sc.Buffer(make([]byte, 64*1024), 1024*1024)
+	sc.Split(scanCRLF)
+	first := true
+	if err := c.SetReadDeadline(time.Now().Add(timeout)); err != nil {
+		return err
+	}
+	for sc.Scan() {
+		line := strings.TrimSpace(strings.TrimPrefix(decodeText(sc.Bytes()), "\uFEFF"))
+		if capture != nil {
+			fmt.Fprintf(capture, "%s %s\n", time.Now().Format("15:04:05.000"), line)
+		}
+		if verbose {
+			fmt.Println("   ", line)
+		}
+		if !reType.MatchString(line) {
+			continue
+		}
+		board.AddRMonitor(line)
+		if first {
+			board.SetConn(true, "rentix", "")
+			fmt.Println("OK  receiving RentiX/Orbits live timing")
+			first = false
+		}
+		if err := c.SetReadDeadline(time.Now().Add(timeout)); err != nil {
+			return err
+		}
+	}
+	if err := sc.Err(); err != nil {
+		return err
+	}
+	return fmt.Errorf("RentiX closed the connection")
 }
 
 // scanCRLF splits on \r, \n or \r\n.
@@ -243,7 +276,7 @@ func scanCRLF(data []byte, atEOF bool) (int, []byte, error) {
 		}
 	}
 	if atEOF && len(data) > 0 {
-		return len(data), data, nil
+		return len(data), nil, nil // discard interrupted records
 	}
 	return 0, nil, nil
 }

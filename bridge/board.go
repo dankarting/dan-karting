@@ -30,6 +30,7 @@ type Board struct {
 	// rentix pass-through: latest record per key (in first-seen order) + every $J
 	keys     []string
 	records  map[string]string
+	seen     map[string]bool
 	passings []string
 	// decoder: one heat at a time
 	dec *DecoderHeat
@@ -81,10 +82,19 @@ func (b *Board) AddRMonitor(line string) {
 	switch {
 	case line == "$I" || strings.HasPrefix(line, "$I,"):
 		b.keys, b.records, b.passings = nil, map[string]string{}, nil
+		b.seen = nil
 		set("I", line)
 	case strings.HasPrefix(line, "$J,"):
+		if b.seen == nil {
+			b.seen = make(map[string]bool)
+		}
+		if b.seen[line] {
+			return
+		}
+		b.seen[line] = true
 		b.passings = append(b.passings, line)
 		if len(b.passings) > 4000 {
+			delete(b.seen, b.passings[0])
 			b.passings = b.passings[1:]
 		}
 	default:
